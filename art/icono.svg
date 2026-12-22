@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!-- Ícono de ccrt (original, no es arte del juego): cruz † apenas rasgada sobre blanco.
+       Lienzo de 108 como el ícono adaptable de Android; lo importante queda en el círculo seguro de 66. -->
+  <defs>
+    <filter id="rasgado" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.3" numOctaves="3" seed="7" result="ruido"/>
+      <feDisplacementMap in="SourceGraphic" in2="ruido" scale="1.3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+  <rect width="108" height="108" fill="#FFFFFF"/>
+  <!-- la cruz: † con brazos cortos, bordes un poco deshilachados y un corte -->
+  <g filter="url(#rasgado)">
+    <path fill="#1A1A22" d="M50 22 H58 V36 H71 V44 H58 V80 L54 88 L50 80 V44 H37 V36 H50 Z"/>
+    <path fill="#FFFFFF" d="M58.6 57 L56 58.4 L58.6 59.4 Z"/>
+  </g>
+</svg>

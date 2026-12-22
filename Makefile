@@ -45,7 +45,7 @@ dist/win64/ccrt.exe: $(WIN_OBJ) build/win64/ccrt.res.o
 build/win64/%.o: src/%.c $(wildcard src/*.h) | build/win64
 	$(WIN_CC) $(WIN_CFLAGS) -c -o $@ $<
 
-build/win64/ccrt.res.o: win/ccrt.rc win/ccrt.manifest | build/win64
+build/win64/ccrt.res.o: win/ccrt.rc win/ccrt.manifest win/ccrt.ico | build/win64
 	x86_64-w64-mingw32-windres -I win -O coff -o $@ $<
 
 build/win64:
@@ -84,11 +84,13 @@ $(AND_KEY):
 	keytool -genkeypair -keystore $@ -storepass android -keypass android -alias ccrt -keyalg RSA \
 	    -keysize 2048 -validity 10000 -dname "CN=ccrt"
 
-dist/android/ccrt.apk: $(AND_ABIS:%=build/android/apk/lib/%/libmain.so) android/AndroidManifest.xml $(AND_KEY)
-	rm -rf build/android/dex build/android/*.apk
+dist/android/ccrt.apk: $(AND_ABIS:%=build/android/apk/lib/%/libmain.so) android/AndroidManifest.xml $(AND_KEY) \
+                       $(shell find android/res -type f)
+	rm -rf build/android/dex build/android/*.apk build/android/res.zip
 	mkdir -p build/android/dex dist/android
+	$(AND_BT)/aapt2 compile --dir android/res -o build/android/res.zip
 	$(AND_BT)/aapt2 link -o build/android/base.apk --manifest android/AndroidManifest.xml -I $(AND_JAR) \
-	    --min-sdk-version $(AND_API) --target-sdk-version 35
+	    --min-sdk-version $(AND_API) --target-sdk-version 35 build/android/res.zip
 	$(AND_BT)/d8 --release --min-api $(AND_API) --lib $(AND_JAR) --output build/android/dex $(AND)/sdl/classes.jar
 	cd build/android/dex && zip -q ../base.apk classes.dex
 	cd build/android/apk && zip -q -r ../base.apk lib

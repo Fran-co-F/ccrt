@@ -38,6 +38,11 @@ const char *plat_dir_compartida(void);
 // La ruta con los symlinks resueltos (si existe; si no, la misma), para escribir a través de un link en vez
 // de reemplazarlo al renombrar. En Windows y el navegador, la misma.
 void plat_ruta_real(const char *ruta, char *out, size_t cap);
+// La carpeta del juego a partir de lo que devolvió el diálogo de elegir_juego (main.c): en el escritorio
+// la carpeta elegida; en Android un archivo (content://com.android.externalstorage.documents/document/
+// primary%3A...) que se pasa a ruta (/storage/emulated/0/...) y se sube hasta la carpeta que tiene data/.
+// Si eligieron data/ (o un archivo de data/), la de arriba.
+void plat_juego_de_dialogo(const char *r, char *out, size_t cap);
 // Android: si no hay acceso a la carpeta compartida, preguntar una vez si se lo pide (ccrt.ini:
 // archivos_compartidos = no después de «Not now»)
 void plat_pedir_archivos(void);

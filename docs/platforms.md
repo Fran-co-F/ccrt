@@ -39,7 +39,15 @@ Download `ccrt-windows-x64.zip` from the [releases](https://github.com/Fran-co-F
 `ccrt.exe` and `SDL3.dll` into the game folder (next to `cc.exe` and `data/`) and run `ccrt.exe`. The
 first time it imports the original's saves from `%APPDATA%\WillPlus\CrossChannel\VER_100` (without
 touching them); its own go in `%APPDATA%\ccrt\ccrt`. Options for a double click go in `args.txt` next to
-`ccrt.exe` (for example `-c` to continue the newest save, see [options.md](options.md)).
+`ccrt.exe` (for example `-c` to continue the newest save, see [options.md](options.md)). Started from
+anywhere else, it asks for the game folder and remembers it.
+
+## Playing on Android
+
+Download `ccrt.apk` from the [releases](https://github.com/Fran-co-F/ccrt/releases) and install it (allow
+installing from your browser or file manager). Open it once and allow "access to all files", then copy the
+game over USB into `ccrt/juego/` in the internal storage (`cc.exe` and `data/`), or anywhere else and pick
+its `cc.exe` when ccrt asks. Details below, in "Building for Android".
 
 ## Building for Windows
 
@@ -73,6 +81,11 @@ on the shared storage (copy it over USB or with any file manager, `ccrt/juego/cc
 options in `ccrt/args.txt`. "Not now" doesn't ask again (`archivos_compartidos = no` in `ccrt.ini`; delete
 that line to be asked again).
 
+If the game isn't in either folder, ccrt offers to choose it: pick `cc.exe` (or any file) inside the
+folder where you copied the game, browsing the internal storage (Android's file picker only opens files,
+and needs the "all files" access to read the rest). The choice is remembered (`juego =` in `ccrt.ini`).
+The desktop builds do the same with a folder picker when started without the game (a double click).
+
 Without that permission the game goes in the app's external folder. Open the app once first: it creates
 `files/juego/` (and says it can't find the game). On Android 11+ `adb push` of a whole folder fails there
 (`secure_mkdirs failed`), so create the folders and copy each one's files (`cc.exe` and `data/`, 3.6 GB):
@@ -85,6 +98,7 @@ adb shell mkdir -p $P/data/movie
 adb push "$G/cc.exe" $P/
 adb push "$G"/data/*.* $P/data/
 adb push "$G"/data/movie/* $P/data/movie/
+adb shell chmod -R a+rX $P               # the folders adb creates are unreadable for the app otherwise
 ```
 
 A tap advances or chooses, two fingers or Back open the system menu and swiping up opens the backlog.

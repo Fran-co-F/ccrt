@@ -163,6 +163,70 @@ void app_request_exit(App *a, int from_esc)
     a->running = 0;
 }
 
+static int hay_juego(const char *g)
+{
+    char p[1200];
+    snprintf(p, sizeof p, "%s/data/sn.bin", g);
+    FILE *f = fopen(p, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
+#ifndef __EMSCRIPTEN__
+// Sin el juego: elegir la carpeta (en Android, un archivo de adentro: SDL solo abre archivos ahí) y
+// recordarla en ccrt.ini (juego =). Vuelve NULL si se cancela.
+static SDL_AtomicInt dlg_listo;
+static char dlg_ruta[1100];
+
+static void SDLCALL dlg_respuesta(void *u, const char *const *lista, int filtro)
+{
+    snprintf(dlg_ruta, sizeof dlg_ruta, "%s", lista && lista[0] ? lista[0] : "");
+    SDL_SetAtomicInt(&dlg_listo, 1);
+}
+
+
+static const char *elegir_juego(const char *antes)
+{
+    static char elegido[1100];
+    static const SDL_MessageBoxButtonData btns[2] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose..."},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit"},
+    };
+    // el diálogo de Linux (portal) responde por D-Bus, que SDL atiende al bombear eventos de video
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return NULL;
+    for (;;) {
+        char m[1500];
+        snprintf(m, sizeof m, "Game not found in:\n%s\n\n"
+#ifdef __ANDROID__
+                 "Choose cc.exe (or any file) inside the folder where you copied CROSS†CHANNEL FINAL COMPLETE, "
+                 "in the internal storage (for example ccrt/juego)."
+#else
+                 "Choose the CROSS†CHANNEL FINAL COMPLETE folder (the one holding cc.exe and data/)."
+#endif
+                 , antes ? antes : "(none)");
+        SDL_MessageBoxData mb = {SDL_MESSAGEBOX_ERROR | SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT, NULL, "ccrt", m, 2, btns, NULL};
+        int btn = 0;
+        if (!SDL_ShowMessageBox(&mb, &btn) || btn != 1) return NULL;
+        SDL_SetAtomicInt(&dlg_listo, 0);
+#ifdef __ANDROID__
+        SDL_ShowOpenFileDialog(dlg_respuesta, NULL, NULL, NULL, 0, NULL, 0);
+#else
+        SDL_ShowOpenFolderDialog(dlg_respuesta, NULL, NULL, NULL, 0);
+#endif
+        while (!SDL_GetAtomicInt(&dlg_listo)) {
+            SDL_PumpEvents();
+            SDL_Delay(20);
+        }
+        if (!dlg_ruta[0]) return NULL;   // cancelado
+        plat_juego_de_dialogo(dlg_ruta, elegido, sizeof elegido);
+        fprintf(stderr, "juego elegido: %s -> %s\n", dlg_ruta, elegido);
+        if (hay_juego(elegido)) return elegido;
+        antes = elegido;
+    }
+}
+#endif
+
 // Estado de la aplicación entre callbacks
 static App app;
 static Pruebas pr;
@@ -176,6 +240,10 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
     Pruebas *p = &pr;
     a->pr = p;
     int start_mode = 0, scene = 0, entry = 0, scene_set = 0, force_title = 0, video_ini = -1, continuar = 0;
+    // Wayland primero (en Linux y BSD; el resto tiene un solo driver); SDL_VIDEODRIVER en el entorno manda
+#if defined(SDL_PLATFORM_LINUX) || defined(SDL_PLATFORM_FREEBSD) || defined(SDL_PLATFORM_OPENBSD) || defined(SDL_PLATFORM_NETBSD)
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
     conf_load();   // ccrt.ini: lo usan las partidas (partidas =) y Android (archivos_compartidos =)
     plat_pedir_archivos();   // Android: la carpeta compartida ccrt/, una sola vez
     // Sin argumentos (Android, o un acceso directo): los de args.txt, si hay (plat_args)
@@ -208,13 +276,26 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
         else if (!strcmp(argv[i], "-o") && i + 2 < argc) { p->shots = argv[++i]; p->max_shots = atoi(argv[++i]); }
         else game = argv[i];
     }
+    const char *recordado = conf_get("juego", "");
+    if (!game && *recordado && hay_juego(recordado)) game = recordado;   // elegida antes (elegir_juego)
     if (!game) game = plat_dir_juego();
+    // Sin consola (Android, doble clic): si no está, elegir la carpeta. No en las pruebas ni en el navegador,
+    // que elige la carpeta en la página.
+#ifndef __EMSCRIPTEN__
+    if ((!game || !hay_juego(game)) && !p->autoplay && p->max_frames <= 0) {
+        const char *g = elegir_juego(game);
+        if (g) {
+            conf_set("juego", g);
+            game = g;
+        }
+    }
+#endif
     if (!game) {
         fprintf(stderr, "%s", AYUDA);
         return SDL_APP_FAILURE;
     }
     char path[1200];
-    snprintf(data, sizeof data, "%s/data", game);
+    snprintf(data, sizeof data, "%.1000s/data", game);
     mods_init(game, data);
     mods_archivo(data, "sn.bin", path, sizeof path);
     a->data = data;
@@ -223,7 +304,7 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
 
     Vm *vm = &a->vm;
     if (vm_load(vm, path)) {
-        // sin consola (Android, Windows desde el escritorio): decirlo en pantalla
+        // sin consola y sin elegir otra (se canceló el diálogo): decirlo en pantalla
         if (!p->autoplay && p->max_frames <= 0) {
             char m[1400];
             snprintf(m, sizeof m, "Game not found in:\n%s\n\nCopy the CROSS†CHANNEL FINAL COMPLETE folder there "
@@ -237,10 +318,6 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
     snprintf(path, sizeof path, "%s/bg.cpk", data);
     if (cpk_open(&bg_cpk, path)) { fprintf(stderr, "no pude abrir %s\n", path); return SDL_APP_FAILURE; }
 
-    // Wayland primero (en Linux y BSD; el resto tiene un solo driver); SDL_VIDEODRIVER en el entorno manda
-#if defined(SDL_PLATFORM_LINUX) || defined(SDL_PLATFORM_FREEBSD) || defined(SDL_PLATFORM_OPENBSD) || defined(SDL_PLATFORM_NETBSD)
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
-#endif
     SDL_SetHint(SDL_HINT_APP_ID, "ccrt");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Atrás llega como SDLK_AC_BACK (entrada.c)
     // 0x446378..0x446385: srand(GetTickCount()). Las pruebas (-a, -f) y CCRT_SEMILLA usan una fija
@@ -253,7 +330,11 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
     entrada_init();
     snd_init(data);
     pruebas_audio(p);
-    a->win = SDL_CreateWindow("CROSS†CHANNEL (ccrt)", SW, SH, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_WindowFlags wf = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef __ANDROID__
+    wf |= SDL_WINDOW_FULLSCREEN;   // modo inmersivo: SDLActivity oculta la barra de estado y la de gestos
+#endif
+    a->win = SDL_CreateWindow("CROSS†CHANNEL (ccrt)", SW, SH, wf);
     if (a->win) ren = escala_crear_renderer(a->win);
     if (!a->win || !ren) {
         fprintf(stderr, "%s\n", SDL_GetError());

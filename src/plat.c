@@ -141,6 +141,38 @@ static void abrir_ajuste_archivos(void)
 static void permiso_cb(void *ud, const char *permiso, bool dado) { (void)ud; (void)permiso; (void)dado; }
 #endif
 
+static int hex(int c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
+
+void plat_juego_de_dialogo(const char *r, char *out, size_t cap)
+{
+    snprintf(out, cap, "%s", r);
+#ifdef __ANDROID__
+    const char *doc = strstr(r, "/document/");
+    if (!strncmp(r, "content://com.android.externalstorage.documents/", 48) && doc) {
+        char id[1100];   // "primary:ccrt/juego/cc.exe", sin %xx
+        size_t n = 0;
+        for (const char *s = doc + 10; *s && n + 1 < sizeof id; s++) {
+            if (*s == '%' && hex(s[1]) >= 0 && hex(s[2]) >= 0) { id[n++] = (char)(hex(s[1]) * 16 + hex(s[2])); s += 2; }
+            else id[n++] = *s;
+        }
+        id[n] = 0;
+        char *dos = strchr(id, ':');
+        if (dos) {
+            *dos = 0;
+            if (!strcmp(id, "primary")) snprintf(out, cap, "/storage/emulated/0/%s", dos + 1);
+            else snprintf(out, cap, "/storage/%s/%s", id, dos + 1);   // tarjeta SD: el id es el del volumen
+        }
+    }
+    char *b = strrchr(out, '/');   // el archivo elegido -> su carpeta
+    if (b && b != out) *b = 0;
+#else
+    (void)hex;
+#endif
+    size_t n = strlen(out);
+    while (n > 1 && (out[n - 1] == '/' || out[n - 1] == '\\')) out[--n] = 0;
+    if (n >= 5 && (out[n - 5] == '/' || out[n - 5] == '\\') && !SDL_strcasecmp(out + n - 4, "data")) out[n - 5] = 0;
+}
+
 void plat_ruta_real(const char *ruta, char *out, size_t cap)
 {
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)

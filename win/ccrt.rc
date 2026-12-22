@@ -1,3 +1,5 @@
 // Recursos de ccrt.exe: el manifest (UTF-8 en toda la API ...A de Win32)
 #include <winuser.h>
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "ccrt.manifest"
+// El ícono del exe (tools/icono.sh desde art/icono.svg); el primero es el que muestra el Explorador
+1 ICON "ccrt.ico"
