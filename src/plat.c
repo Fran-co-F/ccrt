@@ -141,6 +141,17 @@ static void abrir_ajuste_archivos(void)
 static void permiso_cb(void *ud, const char *permiso, bool dado) { (void)ud; (void)permiso; (void)dado; }
 #endif
 
+void plat_ruta_real(const char *ruta, char *out, size_t cap)
+{
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    char *r = realpath(ruta, NULL);
+    snprintf(out, cap, "%s", r ? r : ruta);
+    free(r);
+#else
+    snprintf(out, cap, "%s", ruta);
+#endif
+}
+
 const char *plat_dir_compartida(void)
 {
 #ifdef __ANDROID__
@@ -208,7 +219,19 @@ const char *plat_dir_juego(void)
     SDL_CreateDirectory(d);
     return d;
 #else
-    return NULL;
+    // Escritorio: el ejecutable copiado en la carpeta del juego (al lado de cc.exe y data/)
+    static char d[1100];
+    const char *base = SDL_GetBasePath();
+    if (!base) return NULL;
+    char sn[1200];
+    snprintf(sn, sizeof sn, "%sdata/sn.bin", base);
+    FILE *f = fopen(sn, "rb");
+    if (!f) return NULL;
+    fclose(f);
+    snprintf(d, sizeof d, "%s", base);
+    size_t n = strlen(d);
+    if (n > 1 && (d[n - 1] == '/' || d[n - 1] == '\\')) d[n - 1] = 0;
+    return d;
 #endif
 }
 
@@ -218,7 +241,11 @@ int plat_args(char **out, int max)
     if (!j) return 0;
     static char buf[1024];
     char ruta[1100];
-    snprintf(ruta, sizeof ruta, "%.1000s/../args.txt", j);
+#ifdef __ANDROID__
+    snprintf(ruta, sizeof ruta, "%.1000s/../args.txt", j);   // al lado de juego/
+#else
+    snprintf(ruta, sizeof ruta, "%.1000s/args.txt", j);      // en la carpeta del juego, al lado del ejecutable
+#endif
     FILE *f = fopen(ruta, "rb");
     if (!f) return 0;
     size_t n = fread(buf, 1, sizeof buf - 1, f);

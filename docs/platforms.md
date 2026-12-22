@@ -33,6 +33,14 @@ uses, not each libc's: the same seed gives the same playthrough everywhere.
 browser `index.html?args=-V%200`; on Android through `args.txt` (below). All options:
 [options.md](options.md).
 
+## Playing on Windows
+
+Download `ccrt-windows-x64.zip` from the [releases](https://github.com/Fran-co-F/ccrt/releases), copy
+`ccrt.exe` and `SDL3.dll` into the game folder (next to `cc.exe` and `data/`) and run `ccrt.exe`. The
+first time it imports the original's saves from `%APPDATA%\WillPlus\CrossChannel\VER_100` (without
+touching them); its own go in `%APPDATA%\ccrt\ccrt`. Options for a double click go in `args.txt` next to
+`ccrt.exe` (for example `-c` to continue the newest save, see [options.md](options.md)).
+
 ## Building for Windows
 
 ```sh

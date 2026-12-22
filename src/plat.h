@@ -35,11 +35,15 @@ const char *plat_dir_juego(void);
 // Android con acceso a todos los archivos: <almacenamiento compartido>/ccrt/ (juego/ y partidas/, visibles
 // por USB y para Syncthing). En el resto, o sin permiso, NULL.
 const char *plat_dir_compartida(void);
+// La ruta con los symlinks resueltos (si existe; si no, la misma), para escribir a través de un link en vez
+// de reemplazarlo al renombrar. En Windows y el navegador, la misma.
+void plat_ruta_real(const char *ruta, char *out, size_t cap);
 // Android: si no hay acceso a la carpeta compartida, preguntar una vez si se lo pide (ccrt.ini:
 // archivos_compartidos = no después de «Not now»)
 void plat_pedir_archivos(void);
 // Argumentos cuando el programa arranca sin ninguno: los de args.txt al lado de la carpeta del juego de
-// plat_dir_juego (Android: Android/data/<paquete>/files/args.txt), separados por espacios. Devuelve
+// plat_dir_juego en Android (Android/data/<paquete>/files/args.txt); en el escritorio, dentro de la carpeta
+// del juego (al lado del ejecutable copiado ahí). Separados por espacios. Devuelve
 // cuántos dejó en out (memoria propia, no liberar); 0 si no hay.
 int plat_args(char **out, int max);
 // Hora del sistema (UTC), como clock_gettime(CLOCK_REALTIME)

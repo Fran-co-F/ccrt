@@ -40,6 +40,8 @@ Numbers count frames (60 per second). With `-a` or `-f` gamepads aren't opened (
 
 - **Linux and macOS**: `./ccrt -V 0 "/path/to/game"`, or `./ccrt.sh -V 0` with `tools/local.sh`.
 - **Windows**: `ccrt.exe -V 0 "C:\...\CROSS†CHANNEL～FINAL COMPLETE～"`, or in a shortcut's "Target" field.
+  With `ccrt.exe` copied into the game folder no path is needed, and when it starts without options (a
+  double click) it reads them from `args.txt` next to it. Same on Linux and macOS.
 - **Android**: there's no command line. When ccrt starts without options it reads `files/args.txt` (next
   to `juego/`), separated by spaces:
   ```sh

@@ -170,6 +170,16 @@ int sd_init(const char *gamedir)
         }
         SDL_free(who);
     }
+    // En Windows: %APPDATA%\WillPlus\CrossChannel\VER_100\savedata.bin (la misma ruta que arriba, sin Wine)
+    const char *ad = getenv("APPDATA");
+    if (ad && !dc) {
+        char p[1200];
+        snprintf(p, sizeof p, "%s/WillPlus/CrossChannel/VER_100/savedata.bin", ad);
+        if (!read_file(p)) {
+            fprintf(stderr, "partidas importadas de %s\n", p);
+            sd_flush();
+        }
+    }
     return 0;
 }
 
@@ -179,13 +189,16 @@ int sd_flush(void)
     // los últimos 8 bytes no son 0x0fff0000 y ~(tiempo jugado * 0xb81d)
     sd_wr32(sd + 0x2e06c, 0x0fff0000);
     sd_wr32(sd + 0x2e070, ~(sd_rd32(sd + SD_PLAYTIME) * 0xb81du));
-    char tmp[1110];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    // Si savedata.bin es un symlink (p. ej. al del original en el prefijo de Wine), se escribe en el destino:
+    // renombrar encima del link lo reemplazaría por un archivo común
+    char real[1100], tmp[1110];
+    plat_ruta_real(path, real, sizeof real);
+    snprintf(tmp, sizeof tmp, "%s.tmp", real);
     FILE *f = fopen(tmp, "wb");
     if (!f) return -1;
     int ok = fwrite(sd, sizeof sd, 1, f) == 1;
     ok &= fclose(f) == 0;
-    if (!ok || !SDL_RenamePath(tmp, path)) { remove(tmp); return -1; }   // reemplaza también en Windows
+    if (!ok || !SDL_RenamePath(tmp, real)) { remove(tmp); return -1; }   // reemplaza también en Windows
     plat_persistir();
     return 0;
 }

@@ -38,7 +38,8 @@ cp tools/local.sh.example tools/local.sh   # and set CCRT_GAME to the installed 
 ./ccrt.sh
 ```
 
-Or without `local.sh`: `./ccrt "/path/to/CROSS†CHANNEL～FINAL COMPLETE～"`. The options (`-c` to continue from
+Or without `local.sh`: `./ccrt "/path/to/CROSS†CHANNEL～FINAL COMPLETE～"`. On Windows, download the release,
+copy `ccrt.exe` and `SDL3.dll` into the game folder and run it (see [docs/platforms.md](docs/platforms.md)). The options (`-c` to continue from
 the newest save, `-V 0` to watch the OP, `-t` to go straight to the title, etc.) are in [docs/options.md](docs/options.md) and `ccrt -h`.
 
 Saves go to `~/.local/share/ccrt/ccrt/savedata.bin`. The first time, the original game's saves are
