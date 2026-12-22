@@ -6,13 +6,16 @@
 #include <string.h>
 
 #include "app.h"
+#include "escala.h"
 #include "exe.h"
 #include "font.h"
 #include "fx.h"
+#include "mods.h"
 #include "pruebas.h"
 #include "render.h"
 #include "save.h"
 #include "snd.h"
+#include "texthooker.h"
 
 // FUN_00443ce0:36-41: el título vuelve los volúmenes del guion a 100; se aplican a la VM en la próxima
 // partida o carga que salga del título
@@ -157,7 +160,8 @@ int main(int argc, char **argv)
     }
     char path[1200], data[1100];
     snprintf(data, sizeof data, "%s/data", game);
-    snprintf(path, sizeof path, "%s/sn.bin", data);
+    mods_init(game, data);
+    mods_archivo(data, "sn.bin", path, sizeof path);
     a->data = data;
     a->scene = scene;
     a->entry = entry;
@@ -176,8 +180,9 @@ int main(int argc, char **argv)
     entrada_init();
     snd_init(data);
     pruebas_audio(p);
-    if (!SDL_CreateWindowAndRenderer("CROSS†CHANNEL (ccrt)", SW, SH, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY,
-                                     &a->win, &ren)) {
+    a->win = SDL_CreateWindow("CROSS†CHANNEL (ccrt)", SW, SH, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (a->win) ren = escala_crear_renderer(a->win);
+    if (!a->win || !ren) {
         fprintf(stderr, "%s\n", SDL_GetError());
         return 1;
     }
@@ -187,8 +192,13 @@ int main(int argc, char **argv)
     if (dens > 1.01f) SDL_SetWindowSize(a->win, (int)lroundf(SW / dens), (int)lroundf(SH / dens));
     SDL_SetRenderLogicalPresentation(ren, SW, SH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     SDL_SetRenderVSync(ren, 1);
+    escala_init(ren);
+    texthooker_init();
+    const char *env_win = getenv("CCRT_VENTANA");   // pruebas: tamaño inicial de la ventana, «2560x1440»
+    int vw, vh;
+    if (env_win && sscanf(env_win, "%dx%d", &vw, &vh) == 2) SDL_SetWindowSize(a->win, vw, vh);
 
-    snprintf(path, sizeof path, "%s/font48.xtx", data);
+    mods_archivo(data, "font48.xtx", path, sizeof path);
     if (font_load(path)) fprintf(stderr, "no pude cargar %s\n", path);
     snprintf(path, sizeof path, "%s/cc.exe", game);
     if (exe_open(path)) fprintf(stderr, "no pude leer %s (nombres de escenas y música)\n", path);

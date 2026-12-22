@@ -1,5 +1,6 @@
 #include "img.h"
 
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,8 +104,28 @@ int img_decode_xtx(const uint8_t *d, size_t n, Image *out)
     return 0;
 }
 
+// PNG (de un mod): una sola imagen, RGBA sin premultiplicar como la que sale de xtx
+static int decode_png(const uint8_t *d, size_t n, Image *out)
+{
+    SDL_Surface *s = SDL_LoadPNG_IO(SDL_IOFromConstMem(d, n), true);
+    if (!s) return -1;
+    SDL_Surface *c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(s);
+    if (!c) return -1;
+    memset(out, 0, sizeof *out);
+    out->w = c->w;
+    out->h = c->h;
+    out->rgba = malloc((size_t)c->w * c->h * 4);
+    if (out->rgba)
+        for (int y = 0; y < c->h; y++)
+            memcpy(out->rgba + (size_t)y * c->w * 4, (const uint8_t *)c->pixels + (size_t)y * c->pitch, (size_t)c->w * 4);
+    SDL_DestroySurface(c);
+    return out->rgba ? 0 : -1;
+}
+
 int img_decode_container(const uint8_t *d, size_t n, Image *out, int max)
 {
+    if (max > 0 && n >= 8 && !memcmp(d, "\x89PNG\r\n\x1a\n", 8)) return decode_png(d, n, out) ? 0 : 1;
     if (n >= 4 && !memcmp(d, "xtx", 4)) return img_decode_xtx(d, n, out) ? 0 : 1;
     if (n < 16) return 0;
     uint32_t first = le32(d);

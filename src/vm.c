@@ -101,7 +101,7 @@ static const char *opstr(Vm *vm)
 
 /* ---- texto: Shift-JIS -> UTF-8 ---- */
 
-static void sjis_to_utf8(const char *in, char *out, size_t outsz)
+void vm_sjis_to_utf8(const char *in, char *out, size_t outsz)
 {
     static iconv_t cd = (iconv_t)-1;
     if (cd == (iconv_t)-1) cd = iconv_open("UTF-8", "CP932");
@@ -387,7 +387,7 @@ static void op_choice(Vm *vm)
             c->seen_id[c->nopt] = seen_id;
             c->jump_off[c->nopt] = jump_off;
             snprintf(c->sjis[c->nopt], sizeof c->sjis[0], "%s", s);
-            sjis_to_utf8(s, c->text[c->nopt], sizeof c->text[0]);
+            vm_sjis_to_utf8(s, c->text[c->nopt], sizeof c->text[0]);
             c->nopt++;
         }
     }
@@ -581,8 +581,8 @@ static void op_text(Vm *vm, int op)
     if (vm->skip_jump) return;   // tabla 0x4c7e08: no entra en estado de texto ni imprime log
     if (vm->verbose && (wi == 0)) {
         char u[VM_TEXT_MAX], nm[256];
-        sjis_to_utf8((const char *)s, u, sizeof u);
-        sjis_to_utf8(vm->win[1].log, nm, sizeof nm);
+        vm_sjis_to_utf8((const char *)s, u, sizeof u);
+        vm_sjis_to_utf8(vm->win[1].log, nm, sizeof nm);
         printf("[%d:%x] %s%s%s\n", vm->scene, vm->pc, nm, nm[0] ? " " : "", u);
     }
     if (wi == 1) return;   // el nombre no cambia el estado
@@ -1180,7 +1180,7 @@ static int step(Vm *vm)
         const char *nm = exe_str_table(0x4c82c8, vm->scene_title);
         if (vm->guia && !vm->replay && !vm->skip_jump) {
             char u[256] = "";
-            if (nm) sjis_to_utf8(nm, u, sizeof u);
+            if (nm) vm_sjis_to_utf8(nm, u, sizeof u);
             fprintf(vm->guia, "escena %d título %d: %s\n", vm->scene, vm->scene_title, u);
             fflush(vm->guia);
         }

@@ -1,6 +1,11 @@
 PKGS = sdl3 libavformat libavcodec libswresample libavutil
+# libshaderc es opcional: sin ella no hay filtros con shaders (bicúbico, Anime4K)
+ifeq ($(shell pkg-config --exists shaderc && echo si),si)
+PKGS += shaderc
+CFLAGS_EXTRA = -DCCRT_SHADERC
+endif
 CFLAGS ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-misleading-indentation
-CFLAGS += $(shell pkg-config --cflags $(PKGS))
+CFLAGS += $(shell pkg-config --cflags $(PKGS)) $(CFLAGS_EXTRA)
 LDLIBS = $(shell pkg-config --libs $(PKGS)) -lm
 
 SRC = $(wildcard src/*.c)

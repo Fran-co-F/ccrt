@@ -7,11 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "escala.h"
 #include "fx.h"
 #include "font.h"
 #include "img.h"
 #include "save.h"
 #include "snd.h"
+#include "texthooker.h"
 SDL_Renderer *ren;
 Cpk bg_cpk;
 
@@ -425,19 +427,40 @@ void xf_grab(void)
     xf_n = 16;
 }
 
+// Para el canal JSON del texthooker: la pantalla actual (sin el filtro de escalado) a PNG
+static int capturar(const char *ruta)
+{
+    SDL_Texture *prev = SDL_GetRenderTarget(ren);
+    SDL_SetRenderTarget(ren, frame_tex);
+    SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
+    SDL_SetRenderTarget(ren, prev);
+    if (!sf) return -1;
+    bool ok = SDL_SavePNG(sf, ruta);
+    SDL_DestroySurface(sf);
+    return ok ? 0 : -1;
+}
+
 void present(void)
 {
+    texthooker_poll(capturar);
     if (xf_n) {   // FUN_0040bb70: la captura con alfa 255 - t * 255 / n encima de lo nuevo
         SDL_SetTextureBlendMode(xf_tex, SDL_BLENDMODE_BLEND);
         SDL_SetTextureAlphaMod(xf_tex, (uint8_t)(255 - xf_t * 255 / xf_n));
         SDL_RenderTexture(ren, xf_tex, NULL, NULL);
         if (++xf_t >= xf_n) xf_n = 0;
     }
+    SDL_Texture *fin = escala_procesar(ren, frame_tex);   // filtro de escalado elegido (F9)
     SDL_SetRenderTarget(ren, NULL);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
-    SDL_SetTextureBlendMode(frame_tex, SDL_BLENDMODE_NONE);
-    SDL_RenderTexture(ren, frame_tex, NULL, NULL);
+    escala_final(ren, fin);
+    // pruebas: CCRT_VENTANA_SHOT=archivo.bmp guarda la ventana ya escalada en el cuadro CCRT_VENTANA_CUADRO
+    static int n_present;
+    const char *vs = getenv("CCRT_VENTANA_SHOT"), *vc = getenv("CCRT_VENTANA_CUADRO");
+    if (vs && ++n_present == (vc ? atoi(vc) : 1)) {
+        SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
+        if (sf) { SDL_SaveBMP(sf, vs); SDL_DestroySurface(sf); }
+    }
     SDL_RenderPresent(ren);
 }
 

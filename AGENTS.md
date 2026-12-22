@@ -1,5 +1,7 @@
 # AGENTS.md — cómo trabajar en ccrt
 
+**English:** [AGENTS.en.md](AGENTS.en.md)
+
 Reglas para agentes y personas. ccrt reimplementa el motor de CROSS†CHANNEL ～FINAL COMPLETE～: C +
 SDL3 + libavcodec, ejecuta los datos del juego original (`sn.bin`, `data/*.cpk`, `font48.xtx`) sin
 `cc.exe`. Tiene que andar nativo en Wayland.
@@ -18,6 +20,11 @@ SDL3 + libavcodec, ejecuta los datos del juego original (`sn.bin`, `data/*.cpk`,
 6. Rutas de la máquina en `tools/local.sh` (ver `tools/local.sh.ejemplo`), nunca en archivos versionados.
 7. Antes de dar algo por terminado: regresión, cobertura y comparación con el original (abajo), y en el
    informe los números de cada una.
+8. **Extras que el original no tiene** (filtros, texthooker...): en módulos aparte, con su configuración
+   en `ccrt.ini` (`src/conf.c`) y nunca en `savedata.bin`. Por defecto no cambian nada de lo que se
+   compara con el original, y en las pruebas sin ventana (`offscreen`) quedan apagados.
+9. Documentación en español y en inglés (`README.md`/`README.en.md`, `AGENTS.md`/`AGENTS.en.md`,
+   `docs/protocolo.md`/`docs/protocol.en.md`): si se cambia una, se cambia la otra.
 
 ## Compilar y correr
 
@@ -43,6 +50,11 @@ CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/algo SDL_VIDEODRIVER=offscreen SDL_AUDIODRIV
   `CCRT_AUDIO` (graba lo que suena), `CCRT_CHOICE_LOG` (elige la opción menos elegida), `CCRT_RUTA`
   (partida completa con salto, como `tools/comparar/og_ruta.py`), `CCRT_SALTO=cuadro:modo`,
   `CCRT_MOVIE_FRAMES`, `CCRT_FECHA` (fecha fija para que el estado sea reproducible).
+- Extras: `CCRT_CONF` (otro `ccrt.ini`), `CCRT_FILTRO`, `CCRT_RENDERER`, `CCRT_SHADERS`,
+  `CCRT_TEXTHOOKER=puerto`, `CCRT_MODS=carpeta` (solo esos mods; en pruebas, una carpeta vacía o la de
+  prueba) y `CCRT_MODS_LOG=1`; para ver el resultado del filtro, `CCRT_VENTANA=2560x1440` con
+  `CCRT_VENTANA_SHOT=archivo.bmp CCRT_VENTANA_CUADRO=n` dentro de `gamescope --backend headless`
+  (con `SDL_VIDEODRIVER=x11` y sin `WAYLAND_DISPLAY`, para que no se abra en el escritorio).
 - Corridas pesadas de a una.
 
 ## Validación
@@ -76,6 +88,10 @@ y el fundido de un efecto de sonido que da 1 de diferencia por la misma causa.
 | `src/snd.c`, `src/movie.c` | sonido (HCA vía libavcodec) y videos |
 | `src/ui.c`, `font.c`, `img.c`, `arc.c`, `exe.c` | texturas de sistema, fuente, imágenes xtx, CPK/LZSS, tablas leídas de `cc.exe` |
 | `src/pruebas.c` | todo lo que es solo para pruebas (capturas, volcados, rutas) |
+| `src/escala.c`, `shaders/` | extra: filtro de escalado final (lineal, cercano, bicúbico, shaders de mpv como Anime4K) con el renderer `gpu` de SDL |
+| `src/texthooker.c` | extra: cada línea a un WebSocket local (texto plano para Yomitan / texthooker-ui; JSON con voz y captura para yomiocr, ver `docs/protocolo.md`) y al portapapeles |
+| `src/conf.c` | extra: `ccrt.ini` con las opciones que no están en el original |
+| `src/mods.c` | extra: archivos sueltos que reemplazan a los del juego (`cpk_read`, `sn.bin`, fuente, videos; PNG en `img.c`, cualquier audio en `snd.c`), ver `docs/mods.md` |
 
 ## Datos clave del original
 

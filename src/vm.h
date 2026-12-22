@@ -229,3 +229,6 @@ void vm_skip_jump(Vm *vm, int mode);
 void vm_rumble_step(Vm *vm);
 void vm_rumble_stop(Vm *vm);
 void vm_set(Vm *vm, int var, int16_t v);
+
+// Shift-JIS del guion -> UTF-8 (%N = salto de línea)
+void vm_sjis_to_utf8(const char *in, char *out, size_t outsz);

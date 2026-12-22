@@ -1,3 +1,4 @@
+#include "mods.h"
 #include "movie.h"
 
 #include <libavcodec/avcodec.h>
@@ -71,7 +72,9 @@ int movie_play(SDL_Renderer *ren, const char *datadir, int index, int skippable,
 {
     if (index < 0 || index > 2) return MOVIE_ERROR;
     char path[1200];
-    snprintf(path, sizeof path, "%s/movie/%s", datadir, names[index]);
+    char rel[64];
+    snprintf(rel, sizeof rel, "movie/%s", names[index]);
+    mods_archivo(datadir, rel, path, sizeof path);   // un mod puede traer otro video (mods.h)
     AVFormatContext *fc = NULL;
     if (avformat_open_input(&fc, path, NULL, NULL) < 0) {
         fprintf(stderr, "no pude abrir %s\n", path);

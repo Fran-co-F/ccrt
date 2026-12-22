@@ -78,7 +78,7 @@ static size_t hca_len(const uint8_t *d, size_t n)
     return blocks && bsize && len <= n ? len : n;
 }
 
-// Decodifica un HCA completo a float estéreo de 48 kHz.
+// Decodifica un HCA completo (o el sonido de un mod, en otro formato) a float estéreo de 48 kHz.
 static float *decode_hca(const uint8_t *d, size_t n, size_t *frames)
 {
     n = hca_len(d, n);
@@ -97,7 +97,9 @@ static float *decode_hca(const uint8_t *d, size_t n, size_t *frames)
     SwrContext *swr = NULL;
     AVPacket *pkt = av_packet_alloc();
     AVFrame *fr = av_frame_alloc();
-    if (avformat_open_input(&fc, NULL, av_find_input_format("hca"), NULL) < 0) goto done;
+    // Lo que no es HCA (un mod: OGG, WAV, FLAC...) lo reconoce libavformat solo
+    int es_hca = n >= 4 && (d[0] & 0x7f) == 'H' && (d[1] & 0x7f) == 'C' && (d[2] & 0x7f) == 'A';
+    if (avformat_open_input(&fc, NULL, es_hca ? av_find_input_format("hca") : NULL, NULL) < 0) goto done;
     if (avformat_find_stream_info(fc, NULL) < 0 || fc->nb_streams < 1) goto done;
     AVCodecParameters *par = fc->streams[0]->codecpar;
     const AVCodec *codec = avcodec_find_decoder(par->codec_id);
@@ -462,3 +464,35 @@ int snd_voice_frames(void)
 // Para movie.c: el mismo dispositivo y el volumen de música (FUN_00403880 usa DAT_06981b98 / 128)
 SDL_AudioDeviceID snd_device(void) { return dev; }
 float snd_bgm_volume(void) { return vol_bgm; }
+
+// Para la salida a yomiocr/Anki (opción de ccrt): la voz id de vo.cpk a un WAV mono de 16 bits y 48 kHz
+int snd_voice_wav(int id, const char *path)
+{
+    size_t n, frames;
+    uint8_t *d = id >= 0 ? cpk_read(&vo_cpk, id, &n) : NULL;
+    if (!d) return -1;
+    float *pcm = decode_hca(d, n, &frames);
+    free(d);
+    if (!pcm) return -1;
+    FILE *f = fopen(path, "wb");
+    if (!f) { free(pcm); return -1; }
+    uint32_t datos = (uint32_t)(frames * 2), rate = 48000, brate = rate * 2;
+    uint8_t h[44] = "RIFF....WAVEfmt ";
+    uint32_t v32;
+    uint16_t v16;
+#define P32(o, x) (v32 = (x), memcpy(h + (o), &v32, 4))
+#define P16(o, x) (v16 = (x), memcpy(h + (o), &v16, 2))
+    P32(4, 36 + datos); P32(16, 16); P16(20, 1); P16(22, 1); P32(24, rate); P32(28, brate); P16(32, 2); P16(34, 16);
+    memcpy(h + 36, "data", 4);
+    P32(40, datos);
+#undef P32
+#undef P16
+    fwrite(h, 1, 44, f);
+    for (size_t i = 0; i < frames; i++) {
+        float m = (pcm[i * 2] + pcm[i * 2 + 1]) * 0.5f * 32767.0f;
+        int16_t s16 = (int16_t)(m > 32767.0f ? 32767 : m < -32768.0f ? -32768 : m);
+        fwrite(&s16, 2, 1, f);
+    }
+    free(pcm);
+    return fclose(f) ? -1 : 0;
+}

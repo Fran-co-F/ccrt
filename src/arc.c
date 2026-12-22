@@ -1,5 +1,7 @@
 #include "arc.h"
 
+#include "mods.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -187,6 +189,18 @@ void cpk_close(Cpk *c)
 
 uint8_t *cpk_read(const Cpk *c, int id, size_t *len)
 {
+    // Un mod puede reemplazar el archivo (o agregar uno con un número que el CPK no tiene): mods.h
+    const char *barra = strrchr(c->path, '/');
+    char nombre[32];
+    snprintf(nombre, sizeof nombre, "%.31s", barra ? barra + 1 : c->path);
+    for (char *q = nombre; *q; q++) *q = (char)(*q >= 'A' && *q <= 'Z' ? *q + 32 : *q);
+    char *ext = strstr(nombre, ".cpk");
+    if (ext) *ext = 0;
+    uint8_t *m = id >= 0 ? mods_cpk(nombre, id, len) : NULL;
+    static int registro = -1;   // CCRT_MODS_LOG=1: qué archivo de qué CPK se lee (para saber qué reemplazar)
+    if (registro < 0) registro = getenv("CCRT_MODS_LOG") != NULL;
+    if (registro) fprintf(stderr, "cpk %s %d%s\n", nombre, id, m ? " (mod)" : "");
+    if (m) return m;
     if (id < 0 || id >= c->nfiles || !c->files[id].size) return NULL;
     const CpkFile *cf = &c->files[id];
     FILE *f = c->fp;

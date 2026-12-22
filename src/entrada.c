@@ -2,6 +2,7 @@
 // La lectura del mando replica los bits activo-bajo de FUN_004140f0 / FUN_00414440 (0x67cf5e0..5ec)
 // y la vibración de FUN_00413ed0 / 0x4144e3 (motores 0x67cf900 / 0x67cf901).
 #include "app.h"
+#include "escala.h"
 #include "render.h"
 #include "snd.h"
 
@@ -275,6 +276,8 @@ void entrada_leer(App *a, Entrada *in, int in_game)
                 else if (vm->wait == W_CLICK && e.key.key == SDLK_J) in->jump_req = 1;
                 else if (vm->wait == W_CLICK && e.key.key == SDLK_R) in->jump_req = 2;
             }
+            // F9 / Mayús+F9: filtro de escalado siguiente / anterior (opción de ccrt, no está en el original)
+            if (e.key.key == SDLK_F9) escala_ciclar((e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1);
             if (e.key.key == SDLK_F) {
                 bool fs = (SDL_GetWindowFlags(a->win) & SDL_WINDOW_FULLSCREEN) != 0;
                 SDL_SetWindowFullscreen(a->win, !fs);

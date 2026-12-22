@@ -23,6 +23,7 @@ uint32_t snd_grabado(int *ch, int *rate);
 void snd_bgm_set_volume(int v);
 void snd_se_set_volume(int ch, int v);
 void snd_voice_play(int id);              // -1 = parar
+int snd_voice_wav(int id, const char *path);   // la voz a un WAV (salida a yomiocr/Anki)
 int snd_voice_playing(void);
 float snd_voice_level(void);              // 0..1, para mover la boca
 int snd_voice_frames(void);               // duración de la voz en cuadros (-1 = ninguna)

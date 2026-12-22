@@ -12,10 +12,41 @@
 #include "render.h"
 #include "save.h"
 #include "snd.h"
+#include "texthooker.h"
 
 static void dib_menu(App *a)
 {
     sysmenu_draw(&a->sysmenu, &sys0, a->vm.scene_title, snd_bgm_current(), menu_text);
+}
+
+/* Salida a Yomitan (opción de ccrt): cuando la página queda esperando el clic se manda lo que se agregó
+ * desde la última vez (op 47 puede seguir la misma página después de un clic). No durante el salto ni
+ * la reproducción del historial. Los saltos de línea del guion se sacan: en japonés cortan la frase. */
+static void texto_para_yomitan(App *a)
+{
+    static char enviado[VM_TEXT_MAX];
+    static size_t n_env;
+    static int marca = -1;
+    Vm *vm = &a->vm;
+    if (vm->wait != W_CLICK || a->skip_mode || vm->replay || vm->skip_jump) return;
+    const char *cur = vm->win[0].log;
+    size_t n = strlen(cur);
+    int m = vm->log_head * (VM_LOG + 1) + vm->log_n;   // cambia con cada página que pasa al historial
+    if (m != marca || n < n_env || strncmp(cur, enviado, n_env)) n_env = 0;
+    marca = m;
+    if (n <= n_env) return;
+    char u[VM_TEXT_MAX * 3], limpio[VM_TEXT_MAX * 3];
+    vm_sjis_to_utf8(cur + n_env, u, sizeof u);
+    size_t j = 0;
+    for (size_t i = 0; u[i] && j + 1 < sizeof limpio; i++)
+        if (u[i] != '\n' && u[i] != '\r') limpio[j++] = u[i];
+    limpio[j] = 0;
+    memcpy(enviado, cur, n + 1);
+    n_env = n;
+    char habl[512] = "";
+    if (vm->win[1].log[0]) vm_sjis_to_utf8(vm->win[1].log, habl, sizeof habl);   // ventana 13: nombre
+    TxLinea l = {limpio, habl, vm->voice_id, vm->scene};
+    texthooker_linea(&l);
 }
 
 void juego_cuadro(App *a, Entrada *in)
@@ -284,6 +315,7 @@ void juego_cuadro(App *a, Entrada *in)
         if (a->pr->ruta) pruebas_ruta_registro(a->pr, &a->vm);
         a->running = 0;
     }
+    texto_para_yomitan(a);
     if (a->vm.movie) {   // op 39 subcomando 2: FUN_00403880 bloquea hasta que termina o se corta el video
         int idx = a->vm.movie - 1;
         a->vm.movie = 0;

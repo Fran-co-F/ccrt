@@ -1,0 +1,126 @@
+# ccrt
+
+A reimplementation of the **CROSS†CHANNEL ～FINAL COMPLETE～** engine (WillPlus, 2014) in C, with SDL3 and
+libavcodec. It runs natively on Linux (Wayland or X11) using the data from an installed copy of the game.
+**It ships none of the game's files**: images, text, audio and video are read from your installation at
+run time.
+
+**Español:** [README.md](README.md)
+
+> **Made with AI.** The code, the reverse engineering and the validation tools were written with AI
+> assistants (Claude, and Gemini for some parts), directed and tested by a person. That is why every
+> behavior cites the function of the original it comes from and is validated against the real game: it
+> can be reviewed without trusting whoever wrote it.
+
+The code, comments and commit messages are in Spanish; the documentation is in both languages.
+
+## Status
+
+Playable from start to finish. Validated against the original game running under Wine (see
+[Validation](#validation)):
+
+- Script interpreter (`sn.bin`): all 134 opcodes, with their load and skip variants.
+- ADV/NVL text with furigana, voices, music, sound effects, videos (`.wmv`), transitions, particles,
+  layers with 3D rotation and perspective.
+- System menu, SAVE/LOAD/QUICK, OPTION, backlog, help, title, EXTRA (album, music, stories, diary), skip
+  with Ctrl and with Z, auto mode, jumps to the next scene / next unread text.
+- `savedata.bin` in the exact format of the original: saves work both ways.
+- Gamepad (SDL3, with rumble) and the original's exit confirmation.
+
+## Building
+
+Dependencies: a C compiler, `make`, `pkg-config`, SDL3 (3.4 or newer for the shader filters) and FFmpeg
+(libavformat, libavcodec, libswresample, libavutil). Optional: `shaderc` (libshaderc) for the bicubic and
+Anime4K filters; without it only linear and nearest are available.
+
+```sh
+make
+cp tools/local.sh.ejemplo tools/local.sh   # and set CCRT_GAME to the installed game's folder
+./ccrt.sh
+```
+
+Or without `local.sh`: `./ccrt "/path/to/CROSS†CHANNEL～FINAL COMPLETE～"`.
+
+Saves go to `~/.local/share/ccrt/ccrt/savedata.bin`. The first time, the original game's saves are
+copied if found; the original's file is never modified.
+
+## Controls
+
+The original's:
+
+| Key | Action |
+|---|---|
+| Enter, Space, click | advance / choose |
+| Ctrl (hold) | skip text while held |
+| Z | skip mode · A: auto mode |
+| right click, M | system menu |
+| wheel up, B, PgUp | backlog (V replays the voice) |
+| Q / W | quick save / quick load |
+| S / L / O (or C) | SAVE / LOAD / OPTION |
+| J / R | jump to the next scene / to the next unread text |
+| H | help |
+| F | fullscreen |
+| Esc | quit (with confirmation) |
+
+With a gamepad: the original's buttons and combinations (RB = Ctrl).
+
+Added by ccrt: **F9** / **Shift+F9** change the scaling filter (see below).
+
+## Extras the original doesn't have
+
+They are stored separately in `~/.config/ccrt/ccrt.ini` (not in `savedata.bin`), so they don't affect
+saves.
+
+**Scaling filter.** The game is drawn at 1280×720 and enlarged to the window. F9 chooses:
+
+| Filter | What it does |
+|---|---|
+| `lineal` | linear, as before (default) |
+| `cercano` | nearest: sharp pixels, no smoothing |
+| `bicubico` | Catmull-Rom bicubic: sharper than linear |
+| `Anime4K_Upscale_CNN_x2_S/M/L/VL` | [Anime4K](https://github.com/bloc97/Anime4K) (neural network for anime art, MIT); from S to VL, more quality and more GPU |
+
+Anime4K only kicks in when the window is more than 1.2 times 720p. Shader filters use SDL's `gpu`
+renderer (Vulkan); if it isn't available, ccrt uses the usual renderer and only offers linear and nearest.
+Any fragment-type mpv shader (`//!HOOK MAIN`, no `//!COMPUTE`) can be added by dropping the `.glsl` in
+`~/.config/ccrt/shaders/`.
+
+**Text for Yomitan.** ccrt sends each line, once it has finished appearing, to a local WebSocket server
+(`ws://127.0.0.1:6677`, the usual texthooker port). Open [texthooker-ui](https://github.com/Renji-XD/texthooker-ui)
+with Yomitan and it connects on its own. In `ccrt.ini`:
+
+```ini
+texthooker=6677     # port; 0 turns it off
+portapapeles=1      # also copy each line to the clipboard
+```
+
+**Mining with yomiocr and Anki.** `ws://127.0.0.1:6677/ccrt` is a JSON channel with each line, its
+speaker and its voice id, which also hands out the voice as WAV and a game screenshot on request: the
+exact sentence, audio and image for the card, without OCR. See [docs/protocol.en.md](docs/protocol.en.md).
+
+**Mods.** Loose files in `<game>/mods/<mod>/` (or `~/.local/share/ccrt/ccrt/mods/<mod>/`) replace the
+game's own without touching them: `bg/123.png`, `vo/11704.ogg`, `sn.bin`, `movie/ED.wmv`... Images as PNG,
+sound in any FFmpeg format. `CCRT_MODS_LOG=1` shows the number of each file in use. See
+[docs/mods.en.md](docs/mods.en.md).
+
+## Validation
+
+The goal is to behave exactly like the original, not just to look like it. The tools in `tools/` measure
+it:
+
+- `tools/regresion.sh`: 25 fixed cases (screenshots, state and text) between two ccrt binaries.
+- `tools/cobertura.sh`: plays chained playthroughs without a window and measures which script
+  instructions were executed.
+- `tools/comparar/`: runs the original without a window (gamescope + GE-Proton), reads its memory page by
+  page and compares it with ccrt's state; it also compares screenshots and recorded audio. For example, a
+  full playthrough with 99 choices matches in 100 % of the records.
+
+## Contributing
+
+Read [AGENTS.en.md](AGENTS.en.md) (it applies to people too): every behavior comes from the original's
+code, cites the function or address in `cc.exe` it comes from, and is validated with the tools above.
+
+## License
+
+GPL-3.0: see [LICENSE](LICENSE). It doesn't include or grant any rights over the game or its data. The
+Anime4K shaders in `shaders/` are by bloc97, MIT licensed ([shaders/LICENSE-Anime4K](shaders/LICENSE-Anime4K)).
