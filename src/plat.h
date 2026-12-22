@@ -1,0 +1,48 @@
+// Servicios del sistema que SDL no da igual en todas partes (Linux, Windows, macOS, Android, navegador).
+// El resto del código no usa nada de POSIX ni de Win32 directamente: pasa por acá, por red.h o por SDL.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
+// Archivos del juego, solo lectura y por posición (64 bits: bg.cpk pasa los 2 GB en Windows). En el
+// navegador, las rutas bajo /juego/ son los archivos que eligió el usuario y se leen de a pedazos (con
+// Asyncify, sin cargarlos enteros); lo demás, del sistema de archivos de Emscripten.
+typedef struct PlatArchivo PlatArchivo;
+PlatArchivo *plat_abrir(const char *ruta);   // NULL si no existe
+int64_t plat_tam(const PlatArchivo *f);
+size_t plat_leer(PlatArchivo *f, int64_t pos, void *buf, size_t n);   // bytes leídos
+void plat_cerrar(PlatArchivo *f);
+
+// Carpeta de configuración (con «/» al final): $XDG_CONFIG_HOME/ccrt/ o ~/.config/ccrt/ en Linux; la de
+// datos de SDL (SDL_GetPrefPath) en los demás. Se crea si falta.
+const char *plat_dir_config(void);
+// Carpeta de datos (partidas, mods del usuario), con «/» al final: la de SDL (SDL_GetPrefPath); en el
+// navegador, /ccrt/, guardada en IndexedDB (web/ccrt.js). Se crea si falta.
+const char *plat_dir_datos(void);
+// Después de escribir partidas o configuración: en el navegador las pasa a IndexedDB; en el resto, nada.
+void plat_persistir(void);
+// Línea nueva del juego en UTF-8: en el navegador se agrega a un elemento del HTML para que Yomitan la
+// lea, como en un texthooker (no hay servidor WebSocket); en el resto, nada.
+void plat_texto_linea(const char *utf8);
+// Carpeta para archivos de paso (capturas y voces para Anki), con «/» al final: $XDG_RUNTIME_DIR/ccrt/ si
+// existe; si no, la de datos de SDL + tmp/. Se crea si falta.
+const char *plat_dir_temp(void);
+// Carpeta del juego cuando no se da en la línea de comandos ni en CCRT_GAME: en Android, «juego» dentro
+// de la carpeta externa de la app (Android/data/<paquete>/files/juego, se copia ahí con adb o el
+// explorador de archivos). NULL en las demás.
+const char *plat_dir_juego(void);
+// Android con acceso a todos los archivos: <almacenamiento compartido>/ccrt/ (juego/ y partidas/, visibles
+// por USB y para Syncthing). En el resto, o sin permiso, NULL.
+const char *plat_dir_compartida(void);
+// Android: si no hay acceso a la carpeta compartida, preguntar una vez si se lo pide (ccrt.ini:
+// archivos_compartidos = no después de «Not now»)
+void plat_pedir_archivos(void);
+// Argumentos cuando el programa arranca sin ninguno: los de args.txt al lado de la carpeta del juego de
+// plat_dir_juego (Android: Android/data/<paquete>/files/args.txt), separados por espacios. Devuelve
+// cuántos dejó en out (memoria propia, no liberar); 0 si no hay.
+int plat_args(char **out, int max);
+// Hora del sistema (UTC), como clock_gettime(CLOCK_REALTIME)
+void plat_ahora(struct timespec *ts);
+// Fecha y hora local de t, como localtime_r
+void plat_hora_local(time_t t, struct tm *tm);

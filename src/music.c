@@ -1,3 +1,4 @@
+#include "azar.h"
 #include "music.h"
 #include "exe.h"
 #include "save.h"
@@ -43,7 +44,7 @@ static int next_track(const Music *m, const uint8_t *sd)
 {
     if (!any_unlocked(sd)) return -1;
     if (m->play_mode == 1) return m->playing - 1;
-    int idx = (m->play_mode == 2) ? (rand() % MUSIC_TRACKS) : (m->playing - 1);
+    int idx = (m->play_mode == 2) ? (azar() % MUSIC_TRACKS) : (m->playing - 1);
     for (int step = 0; step < MUSIC_TRACKS; step++) {
         idx = (idx + 1) % MUSIC_TRACKS;
         if (bgm_unlocked(sd, track_bgm_id(idx))) return idx;

@@ -1,4 +1,6 @@
 #include "save.h"
+#include "plat.h"
+#include "conf.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,23 +47,110 @@ void sd_now(struct timespec *ts)
 {
     const char *f = getenv("CCRT_FECHA");
     if (f) { ts->tv_sec = (time_t)atoll(f); ts->tv_nsec = 0; }
-    else clock_gettime(CLOCK_REALTIME, ts);
+    else plat_ahora(ts);
+}
+
+static uint64_t time_key(const uint8_t *s);
+
+// ---- Extra: sincronizar partidas (Syncthing u otro) ---------------------------------------------------
+// Si dos dispositivos guardan sin llegar a sincronizar, Syncthing deja la versión del otro como
+// savedata.sync-conflict-<fecha>-<hora>-<id>.bin. Al arrancar se fusiona con la propia:
+//   - 0xd4..0x2144 (líneas leídas, elecciones vistas, escenas, CG y banderas del op 39, finales, música):
+//     el original solo prende esos bits (gset en vm.c, nunca los apaga), así que se juntan con OR;
+//   - tiempo jugado: el mayor; la configuración (0x04..0xd3) queda la de este dispositivo;
+//   - ranuras normales: por número, la de fecha más nueva; la otra no se pierde, pasa a las rápidas;
+//   - rápidas (y automáticas): todas las de los dos, sin repetir, en orden de fecha; si son más de 100
+//     quedan las 100 más nuevas (como sd_quick, que corre las viejas).
+// La copia fusionada se mueve a fusionados/ (no se borra).
+static int fusionar(const uint8_t *o)
+{
+    if (sd_rd32(o + 0x2e06c) != 0x0fff0000u) return -1;   // FUN_00422610: no es un savedata válido
+    for (int i = SD_TEXT_SEEN; i < SD_QUICK; i++) sd[i] |= o[i];
+    if (sd_rd32(o + SD_PLAYTIME) > sd_rd32(sd + SD_PLAYTIME)) sd_wr32(sd + SD_PLAYTIME, sd_rd32(o + SD_PLAYTIME));
+    static uint8_t pila[SAVE_SLOTS * 4][SLOT_SIZE];
+    int n = 0;
+    for (int i = 0; i < SAVE_SLOTS; i++) {   // normales
+        uint8_t *a = sd + SD_NORMAL + i * SLOT_SIZE;
+        const uint8_t *b = o + SD_NORMAL + i * SLOT_SIZE;
+        int ua = sd_rd32(a + SL_USED) != 0, ub = sd_rd32(b + SL_USED) != 0;
+        if (!ub || (ua && !memcmp(a, b, SLOT_SIZE))) continue;
+        if (!ua) { memcpy(a, b, SLOT_SIZE); continue; }
+        if (time_key(b) > time_key(a)) { memcpy(pila[n++], a, SLOT_SIZE); memcpy(a, b, SLOT_SIZE); }
+        else memcpy(pila[n++], b, SLOT_SIZE);
+    }
+    for (int k = 0; k < 2; k++)   // rápidas de los dos
+        for (int i = 0; i < SAVE_SLOTS; i++) {
+            const uint8_t *s = (k ? o : sd) + SD_QUICK + i * SLOT_SIZE;
+            if (!sd_rd32(s + SL_USED)) continue;
+            int rep = 0;
+            for (int j = 0; j < n && !rep; j++) rep = !memcmp(pila[j], s, SLOT_SIZE);
+            if (!rep) memcpy(pila[n++], s, SLOT_SIZE);
+        }
+    // por fecha (inserción: son pocas); a igual fecha queda el orden en que entraron
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && time_key(pila[j - 1]) > time_key(pila[j]); j--) {
+            uint8_t t[SLOT_SIZE];
+            memcpy(t, pila[j], SLOT_SIZE); memcpy(pila[j], pila[j - 1], SLOT_SIZE); memcpy(pila[j - 1], t, SLOT_SIZE);
+        }
+    int desde = n > SAVE_SLOTS ? n - SAVE_SLOTS : 0;
+    memset(sd + SD_QUICK, 0, SAVE_SLOTS * SLOT_SIZE);
+    for (int i = desde; i < n; i++) memcpy(sd + SD_QUICK + (i - desde) * SLOT_SIZE, pila[i], SLOT_SIZE);
+    return 0;
+}
+
+static void fusionar_conflictos(const char *dir)
+{
+    int n = 0, hechos = 0;
+    char **v = SDL_GlobDirectory(dir, "savedata.sync-conflict-*.bin", 0, &n);
+    for (int i = 0; v && i < n; i++) {
+        char p[1400], dest[1500], fus[1200];
+        snprintf(p, sizeof p, "%s%s", dir, v[i]);
+        FILE *f = fopen(p, "rb");
+        if (!f) continue;
+        static uint8_t o[SD_SIZE];
+        size_t r = fread(o, 1, sizeof o, f);
+        fclose(f);
+        if (r != SD_SIZE || fusionar(o)) { fprintf(stderr, "partidas: %s no es un savedata válido\n", v[i]); continue; }
+        snprintf(fus, sizeof fus, "%sfusionados", dir);
+        SDL_CreateDirectory(fus);
+        snprintf(dest, sizeof dest, "%s/%s", fus, v[i]);
+        SDL_RenamePath(p, dest);
+        fprintf(stderr, "partidas: fusionada %s\n", v[i]);
+        hechos++;
+    }
+    SDL_free(v);
+    if (hechos) sd_flush();
+}
+
+// La carpeta de las partidas: CCRT_SAVE_DIR, «partidas» en ccrt.ini, la compartida de Android (con
+// permiso) o la de datos de siempre. Si la elegida no tiene savedata.bin y la de siempre sí, se copia.
+static void elegir_carpeta(char *dir, size_t cap)
+{
+    const char *env = getenv("CCRT_SAVE_DIR"), *ini = conf_get("partidas", NULL), *c = plat_dir_compartida();
+    if (env) { snprintf(dir, cap, "%s/", env); return; }
+    if (ini && *ini) snprintf(dir, cap, "%s%s", ini, ini[strlen(ini) - 1] == '/' ? "" : "/");
+    else if (c) snprintf(dir, cap, "%spartidas/", c);
+    else { snprintf(dir, cap, "%s", plat_dir_datos()); return; }
+    SDL_CreateDirectory(dir);
+    char nuevo[1100], viejo[1100];
+    snprintf(nuevo, sizeof nuevo, "%ssavedata.bin", dir);
+    snprintf(viejo, sizeof viejo, "%ssavedata.bin", plat_dir_datos());
+    FILE *f = fopen(nuevo, "rb");
+    if (f) { fclose(f); return; }
+    if (SDL_CopyFile(viejo, nuevo)) fprintf(stderr, "partidas: copiadas de %s a %s\n", viejo, nuevo);
 }
 
 int sd_init(const char *gamedir)
 {
-    const char *env = getenv("CCRT_SAVE_DIR");
     char dir[1024];
-    if (env) snprintf(dir, sizeof dir, "%s/", env);
-    else {
-        char *p = SDL_GetPrefPath("ccrt", "ccrt");
-        snprintf(dir, sizeof dir, "%s", p ? p : "./");
-        SDL_free(p);
-    }
+    elegir_carpeta(dir, sizeof dir);
     SDL_CreateDirectory(dir);
     snprintf(path, sizeof path, "%ssavedata.bin", dir);
     defaults();
-    if (!read_file(path)) return 0;
+    if (!read_file(path)) {
+        fusionar_conflictos(dir);
+        return 0;
+    }
     if (getenv("CCRT_NO_IMPORT")) return 0;
     // Primera vez: copiar las partidas del juego original (prefijo de Wine: .../drive_c/users/*/AppData/...)
     const char *dc = gamedir ? strstr(gamedir, "/drive_c/") : NULL;
@@ -96,7 +185,8 @@ int sd_flush(void)
     if (!f) return -1;
     int ok = fwrite(sd, sizeof sd, 1, f) == 1;
     ok &= fclose(f) == 0;
-    if (!ok || rename(tmp, path)) { remove(tmp); return -1; }
+    if (!ok || !SDL_RenamePath(tmp, path)) { remove(tmp); return -1; }   // reemplaza también en Windows
+    plat_persistir();
     return 0;
 }
 
@@ -137,6 +227,19 @@ int sd_newest(int kind)
         if (best < 0 || k > bk) { best = i; bk = k; }
     }
     return best;
+}
+
+int sd_newest_any(int *kind)
+{
+    int q = sd_newest(SAVE_QUICK), n = sd_newest(SAVE_NORMAL);
+    if (q < 0 && n < 0) return -1;
+    // a igual fecha gana la normal: es la que eligió el jugador
+    if (n >= 0 && (q < 0 || time_key(sd_slot(SAVE_NORMAL, n)) >= time_key(sd_slot(SAVE_QUICK, q)))) {
+        *kind = SAVE_NORMAL;
+        return n;
+    }
+    *kind = SAVE_QUICK;
+    return q;
 }
 
 int sd_write_slot(int kind, int i, const uint8_t *slot, uint32_t flags)

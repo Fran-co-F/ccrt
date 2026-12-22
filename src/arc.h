@@ -10,9 +10,11 @@ typedef struct {
     uint32_t usize;   // bytes después de descomprimir
 } CpkFile;
 
+struct PlatArchivo;
+
 typedef struct {
     char path[1024];
-    FILE *fp;
+    struct PlatArchivo *fp;
     CpkFile *files;   // indexado por ID
     int nfiles;
 } Cpk;

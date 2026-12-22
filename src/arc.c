@@ -1,6 +1,7 @@
 #include "arc.h"
 
 #include "mods.h"
+#include "plat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,16 +9,12 @@
 
 uint8_t *read_file(const char *path, size_t *len)
 {
-    FILE *f = fopen(path, "rb");
+    PlatArchivo *f = plat_abrir(path);
     if (!f) return NULL;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
-    long n = ftell(f);
-    if (n < 0) { fclose(f); return NULL; }
-    fseek(f, 0, SEEK_SET);
-    uint8_t *b = malloc(n ? (size_t)n : 1);
-    if (!b) { fclose(f); return NULL; }
-    if (n > 0 && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); fclose(f); return NULL; }
-    fclose(f);
+    int64_t n = plat_tam(f);
+    uint8_t *b = n >= 0 && (uint64_t)n < SIZE_MAX ? malloc(n ? (size_t)n : 1) : NULL;
+    if (!b || (n > 0 && plat_leer(f, 0, b, (size_t)n) != (size_t)n)) { free(b); plat_cerrar(f); return NULL; }
+    plat_cerrar(f);
     *len = (size_t)n;
     return b;
 }
@@ -134,23 +131,22 @@ int cpk_open(Cpk *c, const char *path)
 {
     memset(c, 0, sizeof *c);
     snprintf(c->path, sizeof c->path, "%s", path);
-    FILE *f = fopen(path, "rb");
+    PlatArchivo *f = plat_abrir(path);
     if (!f) return -1;
     uint8_t hdr[0x800];
-    if (fread(hdr, 1, sizeof hdr, f) != sizeof hdr || memcmp(hdr, "CPK ", 4)) { fclose(f); return -1; }
+    if (plat_leer(f, 0, hdr, sizeof hdr) != sizeof hdr || memcmp(hdr, "CPK ", 4)) { plat_cerrar(f); return -1; }
     Utf h;
-    if (utf_open(&h, hdr + 0x10, sizeof hdr - 0x10)) { fclose(f); return -1; }
+    if (utf_open(&h, hdr + 0x10, sizeof hdr - 0x10)) { plat_cerrar(f); return -1; }
     uint64_t content = utf_num(&h, 0, "ContentOffset");
     uint64_t itoc_off = utf_num(&h, 0, "ItocOffset");
     uint64_t itoc_size = utf_num(&h, 0, "ItocSize");
     uint64_t align = utf_num(&h, 0, "Align");
-    if (!itoc_off || itoc_size < 0x10) { fclose(f); fprintf(stderr, "%s: CPK sin ITOC\n", path); return -1; }
+    if (!itoc_off || itoc_size < 0x10) { plat_cerrar(f); fprintf(stderr, "%s: CPK sin ITOC\n", path); return -1; }
     uint8_t *it = malloc(itoc_size);
-    if (!it) { fclose(f); return -1; }
-    fseek(f, (long)itoc_off, SEEK_SET);
-    if (fread(it, 1, itoc_size, f) != itoc_size) { free(it); fclose(f); return -1; }
+    if (!it) { plat_cerrar(f); return -1; }
+    if (plat_leer(f, (int64_t)itoc_off, it, itoc_size) != itoc_size) { free(it); plat_cerrar(f); return -1; }
     Utf iu;
-    if (utf_open(&iu, it + 0x10, itoc_size - 0x10)) { free(it); fclose(f); return -1; }
+    if (utf_open(&iu, it + 0x10, itoc_size - 0x10)) { free(it); plat_cerrar(f); return -1; }
     ItocEnt *ents = NULL;
     int n = 0, cap = 0;
     const char *keys[] = {"DataL", "DataH"};
@@ -181,7 +177,7 @@ int cpk_open(Cpk *c, const char *path)
 
 void cpk_close(Cpk *c)
 {
-    if (c->fp) { fclose(c->fp); c->fp = NULL; }
+    if (c->fp) { plat_cerrar(c->fp); c->fp = NULL; }
     free(c->files);
     c->files = NULL;
     c->nfiles = 0;
@@ -203,18 +199,17 @@ uint8_t *cpk_read(const Cpk *c, int id, size_t *len)
     if (m) return m;
     if (id < 0 || id >= c->nfiles || !c->files[id].size) return NULL;
     const CpkFile *cf = &c->files[id];
-    FILE *f = c->fp;
+    PlatArchivo *f = c->fp;
     int close_f = 0;
     if (!f) {
-        f = fopen(c->path, "rb");
+        f = plat_abrir(c->path);
         if (!f) return NULL;
         close_f = 1;
     }
     uint8_t *b = malloc(cf->size);
-    if (!b) { if (close_f) fclose(f); return NULL; }
-    fseek(f, (long)cf->off, SEEK_SET);
-    size_t got = fread(b, 1, cf->size, f);
-    if (close_f) fclose(f);
+    if (!b) { if (close_f) plat_cerrar(f); return NULL; }
+    size_t got = plat_leer(f, (int64_t)cf->off, b, cf->size);
+    if (close_f) plat_cerrar(f);
     if (got != cf->size) { free(b); return NULL; }
     if (cf->size >= 16 && !memcmp(b, "CRILAYLA", 8)) {
         uint8_t *d = crilayla_decompress(b, cf->size, len);

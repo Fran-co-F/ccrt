@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "exe.h"
+#include "plat.h"
 #include "save.h"
 #include "snd.h"
 
@@ -388,7 +389,7 @@ void saveload_draw(const SaveLoad *sl, Sheet *sys0, const Vm *vm, const SlDrawCb
         sd_now(&ts);
         time_t now = ts.tv_sec;
         struct tm tm;
-        localtime_r(&now, &tm);
+        plat_hora_local(now, &tm);
         char buf[64];
         snprintf(buf, sizeof buf, "%04d/%02d/%02d %02d:%02d:%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                  tm.tm_hour, tm.tm_min, tm.tm_sec);

@@ -8,7 +8,7 @@
 set -u
 REF=$(realpath "$1"); NUEVO=$(realpath "$2"); OUT=$(realpath -m "$3")
 . "$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)/tools/local.sh" 2>/dev/null   # rutas de esta máquina (no va al repo)
-GAME=${4:-${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.ejemplo}}
+GAME=${4:-${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.example}}
 AQUI=$(dirname "$(realpath "$0")")
 export SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy CCRT_NO_IMPORT=1 CCRT_NOSOUND=1 CCRT_FECHA=1766400000 CCRT_MODS=/nonexistent-ccrt-mods   # sin mods del usuario
 

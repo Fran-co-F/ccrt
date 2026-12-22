@@ -22,7 +22,7 @@ def _local():
 _local()
 
 def _var(nombre):
-    if not os.environ.get(nombre): raise SystemExit(f'falta {nombre} (ver tools/local.sh.ejemplo)')
+    if not os.environ.get(nombre): raise SystemExit(f'falta {nombre} (ver tools/local.sh.example)')
     return os.environ[nombre]
 
 O = _var('CCRT_OG_DIR')

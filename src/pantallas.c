@@ -152,8 +152,9 @@ int pantallas_cuadro(App *a, Entrada *in)
             int idx = a->alb.movie - 1;
             a->alb.movie = 0;
             SDL_SetRenderTarget(ren, frame_tex);
-            if (movie_play(ren, a->data, idx, 1, present, !a->pace, 0, NULL) == MOVIE_QUIT) app_request_exit(a, 0);
-            a->alb.movie_back = 1;
+            a->video = movie_abrir(ren, a->data, idx, 1, present, !a->pace, 0, NULL);
+            if (a->video) a->video_origen = 1;   // movie_back al terminar (app_video en main.c)
+            else a->alb.movie_back = 1;
             return 1;
         }
         if (a->in_alb) { pantalla_mostrar(a, dib_alb, "a"); return 1; }

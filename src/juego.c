@@ -22,6 +22,17 @@ static void dib_menu(App *a)
 /* Salida a Yomitan (opción de ccrt): cuando la página queda esperando el clic se manda lo que se agregó
  * desde la última vez (op 47 puede seguir la misma página después de un clic). No durante el salto ni
  * la reproducción del historial. Los saltos de línea del guion se sacan: en japonés cortan la frase. */
+// Shift-JIS del juego (%N = salto) a UTF-8 de una sola línea
+static void a_utf8_sin_saltos(const char *sjis, char *o, size_t cap)
+{
+    char u[VM_TEXT_MAX * 3];
+    vm_sjis_to_utf8(sjis, u, sizeof u);
+    size_t j = 0;
+    for (size_t i = 0; u[i] && j + 1 < cap; i++)
+        if (u[i] != '\n' && u[i] != '\r') o[j++] = u[i];
+    o[j] = 0;
+}
+
 static void texto_para_yomitan(App *a)
 {
     static char enviado[VM_TEXT_MAX];
@@ -43,10 +54,44 @@ static void texto_para_yomitan(App *a)
     limpio[j] = 0;
     memcpy(enviado, cur, n + 1);
     n_env = n;
-    char habl[512] = "";
+    char habl[512] = "", pag[VM_TEXT_MAX * 3];
     if (vm->win[1].log[0]) vm_sjis_to_utf8(vm->win[1].log, habl, sizeof habl);   // ventana 13: nombre
-    TxLinea l = {limpio, habl, vm->voice_id, vm->scene};
+    a_utf8_sin_saltos(cur, pag, sizeof pag);
+    TxLinea l = {limpio, habl, vm->voice_id, vm->scene, pag};
     texthooker_linea(&l);
+}
+
+// Para minar desde el historial (texthooker «buscar»): k = 0 la página en pantalla, k >= 1 el historial
+// del más nuevo al más viejo (FUN_0042cf60: tipos 1 texto o nombre, 2 con voz, 10 elección).
+static App *app_hist;
+
+static int entrada_historial(int k, TxLinea *out)
+{
+    static char u[VM_TEXT_MAX * 3];
+    Vm *vm = &app_hist->vm;
+    memset(out, 0, sizeof *out);
+    out->texto = out->pagina = u;
+    out->hablante = "";
+    out->voz = -1;
+    out->escena = -1;
+    u[0] = 0;
+    if (k == 0) {
+        a_utf8_sin_saltos(vm->win[0].log, u, sizeof u);
+        out->voz = vm->voice_id;
+        out->escena = vm->scene;
+        return 1;
+    }
+    if (!vm->log || k > vm->log_n) return 0;
+    const VmLog *e = &vm->log[(vm->log_head + vm->log_n - k) % VM_LOG];
+    if (e->type == 1 || e->type == 2 || e->type == 10) a_utf8_sin_saltos(e->sjis, u, sizeof u);
+    out->voz = e->type == 2 ? e->voice : -1;
+    return 1;
+}
+
+void juego_texthooker(App *a)
+{
+    app_hist = a;
+    texthooker_historial(entrada_historial);
 }
 
 void juego_cuadro(App *a, Entrada *in)
@@ -329,10 +374,21 @@ void juego_cuadro(App *a, Entrada *in)
         snd_voice_play(-1);
         SDL_SetRenderTarget(ren, frame_tex);
         const char *mf = getenv("CCRT_MOVIE_FRAMES"), *ms = getenv("CCRT_MOVIE_SHOT");
-        int r = movie_play(ren, a->data, idx, sd_rd32(a->sd + SD_MOVIE_SKIP) == 1, present, !a->pace, mf ? atoi(mf) : 0, ms);
-        if (r == MOVIE_QUIT) app_request_exit(a, 0);
+        a->video = movie_abrir(ren, a->data, idx, sd_rd32(a->sd + SD_MOVIE_SKIP) == 1, present, !a->pace, mf ? atoi(mf) : 0, ms);
+        if (a->video) {   // el resto de este cuadro, cuando termine el video (app_video en main.c)
+            a->video_origen = 0;
+            a->video_in = *in;
+            return;
+        }
         trans_reset(&a->trans);
     }
+    juego_cuadro_resto(a, in);
+}
+
+// Segunda mitad del cuadro del guion: en el original corre después de que vuelve FUN_00403880
+void juego_cuadro_resto(App *a, Entrada *in)
+{
+    Pruebas *p = a->pr;
     if (a->vm.stop_skip) { a->skip_mode = a->auto_mode = 0; a->vm.stop_skip = 0; }
     if (a->vm.game_end) {   // estado 0x97 (op 00): igual que confirmar «volver al título»
         a->vm.game_end = 0;

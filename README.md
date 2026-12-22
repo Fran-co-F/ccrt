@@ -1,122 +1,144 @@
 # ccrt
 
-Reimplementación del motor de **CROSS†CHANNEL ～FINAL COMPLETE～** (WillPlus, 2014) en C, con SDL3 y
-libavcodec. Corre nativo en Linux (Wayland o X11) usando los datos de una copia instalada del juego.
-**No incluye ningún archivo del juego**: imágenes, texto, audio y video se leen de tu instalación al
-ejecutar.
+A reimplementation of the **CROSS†CHANNEL ～FINAL COMPLETE～** engine (WillPlus, 2014) in C, with SDL3 and
+libavcodec. It runs natively on Linux (Wayland or X11), on Windows and in the browser (Android builds; see
+[docs/platforms.md](docs/platforms.md)) using the data from an installed copy of the game.
+**It ships none of the game's files**: images, text, audio and video are read from your installation at
+run time.
 
-**English:** [README.en.md](README.en.md)
+> **Made with AI.** The code, the reverse engineering and the validation tools were written with AI
+> assistants (Claude, and Gemini for some parts), directed and tested by a person. That is why every
+> behavior cites the function of the original it comes from and is validated against the real game: it
+> can be reviewed without trusting whoever wrote it.
 
-> **Hecho con IA.** El código, la ingeniería inversa y las herramientas de validación se escribieron con
-> asistentes de IA (Claude, y Gemini en algunas partes), dirigidos y probados por una persona. Por eso
-> cada comportamiento cita la función del original de donde sale y se valida contra el juego real: así se
-> puede revisar sin confiar en quien lo escribió.
+The code comments and commit messages are in Spanish; the documentation is in English.
 
-## Estado
+## Status
 
-Se puede jugar de principio a fin. Validado contra el juego original corriendo en Wine (ver
-[Validación](#validación)):
+Playable from start to finish. Validated against the original game running under Wine (see
+[Validation](#validation)):
 
-- Intérprete del guion (`sn.bin`): los 134 opcodes, con sus variantes de carga y de salto.
-- Texto ADV/NVL con furigana, voces, música, efectos, videos (`.wmv`), transiciones, partículas,
-  capas con rotación 3D y perspectiva.
-- Menú de sistema, SAVE/LOAD/QUICK, OPTION, backlog, ayuda, título, EXTRA (álbum, música, historias,
-  diario), salto con Ctrl y con Z, modo automático, saltos a la escena siguiente / al siguiente no leído.
-- `savedata.bin` con el formato exacto del original: las partidas sirven en los dos sentidos.
-- Mando (SDL3, con vibración) y la confirmación al salir del original.
+- Script interpreter (`sn.bin`): all 134 opcodes, with their load and skip variants.
+- ADV/NVL text with furigana, voices, music, sound effects, videos (`.wmv`), transitions, particles,
+  layers with 3D rotation and perspective.
+- System menu, SAVE/LOAD/QUICK, OPTION, backlog, help, title, EXTRA (album, music, stories, diary), skip
+  with Ctrl and with Z, auto mode, jumps to the next scene / next unread text.
+- `savedata.bin` in the exact format of the original: saves work both ways.
+- Gamepad (SDL3, with rumble) and the original's exit confirmation.
 
-## Compilar
+## Building
 
-Dependencias: un compilador C, `make`, `pkg-config`, SDL3 (3.4 o más nueva para los filtros con
-shaders) y FFmpeg (libavformat, libavcodec, libswresample, libavutil). Opcional: `shaderc` (libshaderc),
-para los filtros bicúbico y Anime4K; sin ella solo hay lineal y cercano.
+Dependencies: a C compiler, `make`, `pkg-config`, SDL3 (3.4 or newer for the shader filters) and FFmpeg
+(libavformat, libavcodec, libswresample, libavutil). Optional: `shaderc` (libshaderc) for the bicubic and
+Anime4K filters; without it only linear and nearest are available.
 
 ```sh
 make
-cp tools/local.sh.ejemplo tools/local.sh   # y poné en CCRT_GAME la carpeta del juego instalado
+cp tools/local.sh.example tools/local.sh   # and set CCRT_GAME to the installed game's folder
 ./ccrt.sh
 ```
 
-O sin `local.sh`: `./ccrt "/ruta/a/CROSS†CHANNEL～FINAL COMPLETE～"`.
+Or without `local.sh`: `./ccrt "/path/to/CROSS†CHANNEL～FINAL COMPLETE～"`. The options (`-c` to continue from
+the newest save, `-V 0` to watch the OP, `-t` to go straight to the title, etc.) are in [docs/options.md](docs/options.md) and `ccrt -h`.
 
-Las partidas van en `~/.local/share/ccrt/ccrt/savedata.bin`. La primera vez se copian las del juego
-original, si las encuentra; el archivo del original nunca se modifica.
+Saves go to `~/.local/share/ccrt/ccrt/savedata.bin`. The first time, the original game's saves are
+copied if found; the original's file is never modified.
 
-## Controles
+## Controls
 
-Los del original:
+The original's:
 
-| Tecla | Acción |
+| Key | Action |
 |---|---|
-| Enter, Espacio, clic | avanzar / elegir |
-| Ctrl (mantener) | saltar el texto mientras está apretado |
-| Z | modo salto · A: modo automático |
-| clic derecho, M | menú de sistema |
-| rueda arriba, B, RePág | backlog (V repite la voz) |
-| Q / W | guardado rápido / carga rápida |
-| S / L / O (o C) | SAVE / LOAD / OPTION |
-| J / R | saltar a la escena siguiente / al siguiente texto no leído |
-| H | ayuda |
-| F | pantalla completa |
-| Esc | salir (con confirmación) |
+| Enter, Space, click | advance / choose |
+| Ctrl (hold) | skip text while held |
+| Z | skip mode · A: auto mode |
+| right click, M | system menu |
+| wheel up, B, PgUp | backlog (V replays the voice) |
+| Q / W | quick save / quick load |
+| S / L / O (or C) | SAVE / LOAD / OPTION |
+| J / R | jump to the next scene / to the next unread text |
+| H | help |
+| F | fullscreen |
+| Esc | quit (with confirmation) |
 
-Con mando: los botones y combinaciones del original (RB = Ctrl).
+With a gamepad: the original's buttons and combinations (RB = Ctrl).
 
-Agregadas por ccrt: **F9** / **Mayús+F9** cambian el filtro de escalado (ver abajo).
+On a touch screen: a tap advances or chooses (on release), two fingers or Back open the system menu
+(which has AUTO, SKIP, the jumps, the backlog and saving), and swiping up opens the backlog.
 
-## Extras que el original no tiene
+Added by ccrt: **F9** / **Shift+F9** change the scaling filter (see below).
 
-Se guardan aparte, en `~/.config/ccrt/ccrt.ini` (no en `savedata.bin`), así que no afectan las partidas.
+## Extras the original doesn't have
 
-**Filtro de escalado.** El juego se dibuja a 1280×720 y se agranda a la ventana. Con F9 se elige:
+They are stored separately in `~/.config/ccrt/ccrt.ini` (not in `savedata.bin`), so they don't affect
+saves.
 
-| Filtro | Qué hace |
+**Synced saves.** `partidas = /some/folder` in `ccrt.ini` moves the saves there (the current ones are
+copied the first time), so a tool like Syncthing can keep them in sync between devices. On Android, after
+allowing "access to all files" (ccrt asks once), the game can go in `ccrt/juego` and the saves go in
+`ccrt/partidas` on the shared storage. If two devices save before syncing, Syncthing leaves the other one
+as `savedata.sync-conflict-*.bin`; ccrt merges it at startup without losing anything: read text, seen
+choices, CGs, endings and music from both, every quick and automatic save from both (the newest 100), the
+newest save in each normal slot (the other one moves to the quick saves) and the longest play time. The
+merged copy is kept in `fusionados/`. Add `*.tmp` and `fusionados` to Syncthing's ignore list.
+
+**Continue.** `ccrt -c` loads the newest save (normal, quick or the automatic ones) straight away, without
+the logos or the title. Handy for a launcher or a Steam shortcut; on Android it goes in `args.txt`, in the
+browser `?args=-c` (see [docs/options.md](docs/options.md)).
+
+**Scaling filter.** The game is drawn at 1280×720 and enlarged to the window. F9 chooses:
+
+| Filter | What it does |
 |---|---|
-| `lineal` | el de siempre (por defecto) |
-| `cercano` | píxeles nítidos, sin suavizar |
-| `bicubico` | Catmull-Rom: más definido que el lineal |
-| `Anime4K_Upscale_CNN_x2_S/M/L/VL` | [Anime4K](https://github.com/bloc97/Anime4K) (red neuronal para arte de anime, MIT); de S a VL, más calidad y más GPU |
+| `lineal` | linear, as before (default) |
+| `cercano` | nearest: sharp pixels, no smoothing |
+| `bicubico` | Catmull-Rom bicubic: sharper than linear |
+| `Anime4K_Upscale_CNN_x2_S/M/L/VL` | [Anime4K](https://github.com/bloc97/Anime4K) (neural network for anime art, MIT); from S to VL, more quality and more GPU |
 
-Anime4K solo actúa cuando la ventana es más de 1,2 veces 720p. Los filtros con shaders usan el renderer
-`gpu` de SDL (Vulkan); si no está disponible, ccrt usa el de siempre y solo ofrece lineal y cercano. Se
-puede agregar cualquier shader de mpv de tipo fragment (`//!HOOK MAIN`, sin `//!COMPUTE`) dejando el
-`.glsl` en `~/.config/ccrt/shaders/`.
+Anime4K only kicks in when the window is more than 1.2 times 720p. Shader filters use SDL's `gpu`
+renderer (Vulkan); if it isn't available, ccrt uses the usual renderer and only offers linear and nearest.
+Any fragment-type mpv shader (`//!HOOK MAIN`, no `//!COMPUTE`) can be added by dropping the `.glsl` in
+`~/.config/ccrt/shaders/`.
 
-**Texto para Yomitan.** ccrt manda cada línea, al terminar de aparecer, a un servidor WebSocket local
-(`ws://127.0.0.1:6677`, el puerto de los texthookers). Abrí [texthooker-ui](https://github.com/Renji-XD/texthooker-ui)
-con Yomitan y se conecta solo. En `ccrt.ini`:
+**Text for Yomitan.** ccrt sends each line, once it has finished appearing, to a local WebSocket server
+(`ws://127.0.0.1:6677`, the usual texthooker port). Open [texthooker-ui](https://github.com/Renji-XD/texthooker-ui)
+with Yomitan and it connects on its own. In `ccrt.ini`:
 
 ```ini
-texthooker=6677     # puerto; 0 lo apaga
-portapapeles=1      # además copia cada línea al portapapeles
+texthooker=6677     # port; 0 turns it off
+portapapeles=1      # also copy each line to the clipboard
 ```
 
-**Para minar con yomiocr y Anki.** En `ws://127.0.0.1:6677/ccrt` hay un canal JSON con cada línea, su
-hablante y su id de voz, y que además entrega la voz en WAV y una captura del juego a pedido: la oración
-exacta, el audio y la imagen para la tarjeta, sin OCR. Ver [docs/protocolo.md](docs/protocolo.md).
+**Mining with yomiocr and Anki.** `ws://127.0.0.1:6677/ccrt` is a JSON channel with each line, its
+speaker and its voice id, which also hands out the voice as WAV and a game screenshot on request: the
+exact sentence, audio and image for the card, without OCR. Mining from the history works too: ccrt
+finds the line in its BACKLOG and keeps a screenshot of each of the last pages
+(`capturas_historial=16` in `ccrt.ini`). See [docs/protocol.md](docs/protocol.md).
 
-**Mods.** Archivos sueltos en `<juego>/mods/<mod>/` (o `~/.local/share/ccrt/ccrt/mods/<mod>/`) reemplazan
-a los del juego sin tocarlos: `bg/123.png`, `vo/11704.ogg`, `sn.bin`, `movie/ED.wmv`... Imágenes en PNG,
-sonido en cualquier formato de FFmpeg. `CCRT_MODS_LOG=1` muestra qué número tiene cada archivo que se
-usa. Ver [docs/mods.md](docs/mods.md).
+**Mods.** Loose files in `<game>/mods/<mod>/` (or `~/.local/share/ccrt/ccrt/mods/<mod>/`) replace the
+game's own without touching them: `bg/123.png`, `vo/11704.ogg`, `sn.bin`, `movie/ED.wmv`... Images as PNG,
+sound in any FFmpeg format. `CCRT_MODS_LOG=1` shows the number of each file in use. See
+[docs/mods.md](docs/mods.md).
 
-## Validación
+## Validation
 
-El objetivo es comportarse igual que el original, no parecerse. Las herramientas de `tools/` lo miden:
+The goal is to behave exactly like the original, not just to look like it. The tools in `tools/` measure
+it:
 
-- `tools/regresion.sh`: 25 casos fijos (capturas, estado y texto) entre dos binarios de ccrt.
-- `tools/cobertura.sh`: juega partidas encadenadas sin ventana y mide qué instrucciones del guion se
-  ejecutaron.
-- `tools/comparar/`: corre el original sin ventana (gamescope + GE-Proton), lee su memoria página por
-  página y la compara con el estado de ccrt; también compara capturas y audio grabado. Por ejemplo, una
-  partida completa con 99 elecciones coincide en el 100 % de los registros.
+- `tools/regresion.sh`: 25 fixed cases (screenshots, state and text) between two ccrt binaries.
+- `tools/cobertura.sh`: plays chained playthroughs without a window and measures which script
+  instructions were executed.
+- `tools/comparar/`: runs the original without a window (gamescope + GE-Proton), reads its memory page by
+  page and compares it with ccrt's state; it also compares screenshots and recorded audio. For example, a
+  full playthrough with 99 choices matches in 100 % of the records.
 
-## Contribuir
+## Contributing
 
-Leé [AGENTS.md](AGENTS.md) (sirve igual para personas): todo comportamiento sale del código del original,
-se cita la función o dirección de `cc.exe` de donde sale y se valida con las herramientas de arriba.
+Read [AGENTS.md](AGENTS.md) (it applies to people too): every behavior comes from the original's
+code, cites the function or address in `cc.exe` it comes from, and is validated with the tools above.
 
-## Licencia
+## License
 
-GPL-3.0: ver [LICENSE](LICENSE). No incluye ni otorga derechos sobre el juego ni sus datos. Los shaders
-de Anime4K en `shaders/` son de bloc97, con licencia MIT ([shaders/LICENSE-Anime4K](shaders/LICENSE-Anime4K)).
+GPL-3.0: see [LICENSE](LICENSE). It doesn't include or grant any rights over the game or its data. The
+Anime4K shaders in `shaders/` are by bloc97, MIT licensed ([shaders/LICENSE-Anime4K](shaders/LICENSE-Anime4K)).

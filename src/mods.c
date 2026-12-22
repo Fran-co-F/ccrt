@@ -1,4 +1,5 @@
 #include "mods.h"
+#include "plat.h"
 
 #include "arc.h"
 
@@ -102,12 +103,8 @@ void mods_init(const char *gamedir, const char *datadir)
     char p[1200];
     snprintf(p, sizeof p, "%s/mods", gamedir);
     cargar_raiz(p, datadir);
-    char *pref = SDL_GetPrefPath("ccrt", "ccrt");   // la misma carpeta que las partidas (save.c)
-    if (pref) {
-        snprintf(p, sizeof p, "%smods", pref);
-        SDL_free(pref);
-        cargar_raiz(p, datadir);
-    }
+    snprintf(p, sizeof p, "%smods", plat_dir_datos());   // la misma carpeta que las partidas (save.c)
+    cargar_raiz(p, datadir);
 }
 
 const char *mods_archivo(const char *datadir, const char *rel, char *buf, size_t cap)

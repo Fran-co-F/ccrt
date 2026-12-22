@@ -1,6 +1,6 @@
 #include "vm.h"
+#include "azar.h"
 
-#include <iconv.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,8 +8,10 @@
 #include <time.h>
 
 #include "arc.h"
+#include "cp932.h"
 #include "exe.h"
 #include "fx.h"
+#include "plat.h"
 #include "save.h"
 #include "snd.h"
 
@@ -103,8 +105,6 @@ static const char *opstr(Vm *vm)
 
 void vm_sjis_to_utf8(const char *in, char *out, size_t outsz)
 {
-    static iconv_t cd = (iconv_t)-1;
-    if (cd == (iconv_t)-1) cd = iconv_open("UTF-8", "CP932");
     char tmp[VM_TEXT_MAX];
     // %N = salto de línea
     size_t j = 0;
@@ -121,10 +121,27 @@ void vm_sjis_to_utf8(const char *in, char *out, size_t outsz)
         }
     }
     tmp[j] = 0;
-    char *ib = tmp, *ob = out;
+    // CP932 -> UTF-8 (cp932.c). Igual que iconv antes: lo inválido, o lo que ya no entra, es «?» y se
+    // saltea un byte
+    const unsigned char *ib = (const unsigned char *)tmp;
     size_t il = j, ol = outsz - 1;
-    iconv(cd, NULL, NULL, NULL, NULL);
-    while (il && iconv(cd, &ib, &il, &ob, &ol) == (size_t)-1) {
+    char *ob = out;
+    while (il) {
+        int largo = 1;
+        long u = cp932_a_unicode(ib, il, &largo);
+        char b[4];
+        int nb = u < 0 ? 0 : u < 0x80 ? 1 : u < 0x800 ? 2 : 3;
+        if (nb == 1) b[0] = (char)u;
+        else if (nb == 2) { b[0] = (char)(0xc0 | u >> 6); b[1] = (char)(0x80 | (u & 0x3f)); }
+        else if (nb == 3) { b[0] = (char)(0xe0 | u >> 12); b[1] = (char)(0x80 | (u >> 6 & 0x3f)); b[2] = (char)(0x80 | (u & 0x3f)); }
+        if (nb && (size_t)nb <= ol) {
+            memcpy(ob, b, (size_t)nb);
+            ob += nb;
+            ol -= (size_t)nb;
+            ib += largo;
+            il -= (size_t)largo;
+            continue;
+        }
         if (!ol) break;
         *ob++ = '?';  // carácter inválido
         ol--;
@@ -487,7 +504,6 @@ static void log_cat(Window *w, const char *p, int n)
 
 static void gset(Vm *vm, int off, int max_bits, int bit);
 
-
 // Ops 45, 85 y 47 (FUN_0042a7a0, FUN_0042c650, FUN_0042bcc0). La pluma sigue desde donde quedó.
 //   45: cada carácter aparece con retardo (velocidad o duración de la voz) y fundido de 32 cuadros;
 //       un 「（《 al principio cuelga en el margen.
@@ -638,7 +654,7 @@ static void make_slot(Vm *vm, uint32_t at)
     struct timespec ts;
     sd_now(&ts);
     struct tm tm;
-    localtime_r(&ts.tv_sec, &tm);
+    plat_hora_local(ts.tv_sec, &tm);
     int st[8] = {tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_wday, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
                  (int)(ts.tv_nsec / 1000000)};
     for (int i = 0; i < 8; i++) wr16(d + 4 + i * 2, st[i]);
@@ -1062,7 +1078,7 @@ static int step(Vm *vm)
         vm_set(vm, d, (int16_t)r);
         return 0;
     }
-    case 0x18: { int d = opvar(vm); int m = opnd(vm); vm_set(vm, d, m > 0 ? rand() % m : 0); return 0; }
+    case 0x18: { int d = opvar(vm); int m = opnd(vm); vm_set(vm, d, m > 0 ? azar() % m : 0); return 0; }
     case 0x19: {
         int d = opvar(vm);
         uint32_t tab = opu32(vm);

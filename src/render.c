@@ -1,5 +1,6 @@
 // Dibujo de ccrt: caché de imágenes de bg.cpk, capas de la escena, texto con la fuente del juego, marcos de
 // ventana, cursor, fundido de pantallas de sistema y presentación del cuadro.
+#include "azar.h"
 #include "render.h"
 
 #include <math.h>
@@ -93,7 +94,10 @@ static void draw_quad_xf(SDL_Texture *t, float w, float h, float dx, float dy, c
     float cx = cosf(ax), sx = sinf(ax);
     float kx = s->sx / 256.0f, ky = s->sy / 256.0f;
     float cr = s->rgba[1] / 128.0f, cg = s->rgba[2] / 128.0f, cb = s->rgba[3] / 128.0f, ca = s->rgba[0] / 128.0f;
-    if (cr > 1) cr = 1; if (cg > 1) cg = 1; if (cb > 1) cb = 1; if (ca > 1) ca = 1;
+    if (cr > 1) cr = 1;
+    if (cg > 1) cg = 1;
+    if (cb > 1) cb = 1;
+    if (ca > 1) ca = 1;
 
     // Cámara (FUN_004375e0: 0x4375e0.c:365-373, FUN_0043c430 -> FUN_0040fb80):
     // DAT_06981ac8 (savedata + 0xa0): 0 -> z = -1158.8225 (4:3), != 0 -> z = -869.1169 (16:9)
@@ -219,7 +223,7 @@ static int slot_anim(Vm *vm, Slot *s, int k)
         sub = snd_voice_playing() ? mouth_frame() : 0;
     } else if (s->anim[k] == 3) {
         // parpadeo: espera al azar, después 3 cuadros por imagen (3, 4, 3)
-        if (--s->blink[k] < 1) s->blink[k] = rand() % 8 == 0 ? 16 : rand() % 8 == 0 ? 0x1f0 : rand() % 0x78 + 0xc4;
+        if (--s->blink[k] < 1) s->blink[k] = azar() % 8 == 0 ? 16 : azar() % 8 == 0 ? 0x1f0 : azar() % 0x78 + 0xc4;
         if (s->blink[k] < 0x11) {
             int ph = ((0x10 - s->blink[k]) / 4) & 3;
             sub = ph == 1 ? 4 : ph == 3 ? 0 : 3;
@@ -427,22 +431,19 @@ void xf_grab(void)
     xf_n = 16;
 }
 
-// Para el canal JSON del texthooker: la pantalla actual (sin el filtro de escalado) a PNG
-static int capturar(const char *ruta)
+// Para el canal JSON del texthooker: la pantalla actual (sin el filtro de escalado)
+static SDL_Surface *leer_pantalla(void)
 {
     SDL_Texture *prev = SDL_GetRenderTarget(ren);
     SDL_SetRenderTarget(ren, frame_tex);
     SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
     SDL_SetRenderTarget(ren, prev);
-    if (!sf) return -1;
-    bool ok = SDL_SavePNG(sf, ruta);
-    SDL_DestroySurface(sf);
-    return ok ? 0 : -1;
+    return sf;
 }
 
 void present(void)
 {
-    texthooker_poll(capturar);
+    texthooker_poll(leer_pantalla);
     if (xf_n) {   // FUN_0040bb70: la captura con alfa 255 - t * 255 / n encima de lo nuevo
         SDL_SetTextureBlendMode(xf_tex, SDL_BLENDMODE_BLEND);
         SDL_SetTextureAlphaMod(xf_tex, (uint8_t)(255 - xf_t * 255 / xf_n));

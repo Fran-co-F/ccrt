@@ -1,5 +1,6 @@
 // Efectos del op 34: emisor FUN_00439db0, alta única FUN_004276b0, pool de partículas 0x4de608
 // (FUN_0040b490, tabla 0x4c9fbc) y comandos de postproceso (FUN_004192c0, FUN_00419c60, FUN_00419870, FUN_00419570).
+#include "azar.h"
 #include "fx.h"
 
 #include <math.h>
@@ -102,12 +103,12 @@ void fx_emit(Vm *vm)
         if (is_new && f[0] == 14 && f[3] > 0) {
             clear_ch(c + 10);
             for (int i = 0; i < f[3]; i++) {
-                int16_t phase = (int16_t)(rand() % 360);
-                int16_t rot = (int16_t)(((rand() % 360) * 0x10000) / 360);
-                int16_t sc = (int16_t)((rand() & 0x7f) + 0x100);
-                int16_t spd = (int16_t)((rand() & 0xff) + 0x40);
-                int16_t y = (int16_t)(rand() % 0x4d0 - 0x100);
-                int16_t x = (int16_t)(rand() % 0x500 - 0x80);
+                int16_t phase = (int16_t)(azar() % 360);
+                int16_t rot = (int16_t)(((azar() % 360) * 0x10000) / 360);
+                int16_t sc = (int16_t)((azar() & 0x7f) + 0x100);
+                int16_t spd = (int16_t)((azar() & 0xff) + 0x40);
+                int16_t y = (int16_t)(azar() % 0x4d0 - 0x100);
+                int16_t x = (int16_t)(azar() % 0x500 - 0x80);
                 Particle p = {.type = 6, .ch = (int16_t)(c + 10), .t = 0, .delay = 0,
                               .x = x, .y = y, .bucket = 0,
                               .p8 = spd, .p9 = f[2], .p10 = sc, .p11 = rot, .p12 = phase};
@@ -119,22 +120,22 @@ void fx_emit(Vm *vm)
         case -1: case -2: break;
         case 2:   // 0x439ea4: cuatro destellos por cuadro en lugares al azar, con hasta 31 cuadros de demora
             for (int k = 0; k < 4; k++) {
-                Particle p = {.type = 2, .ch = (int16_t)(c + 10), .x = (int16_t)(rand() % 0x500),
-                              .y = (int16_t)(rand() % 0x2d0), .delay = (int16_t)(rand() & 31),
-                              .bucket = clamp_bucket(bucket), .p8 = (int16_t)((rand() & 63) + 0x40),
+                Particle p = {.type = 2, .ch = (int16_t)(c + 10), .x = (int16_t)(azar() % 0x500),
+                              .y = (int16_t)(azar() % 0x2d0), .delay = (int16_t)(azar() & 31),
+                              .bucket = clamp_bucket(bucket), .p8 = (int16_t)((azar() & 63) + 0x40),
                               .p9 = 0xff, .p10 = 0xff, .p11 = 0xff};
                 spawn(&p);
             }
             break;
         case 3:   // 0x439f26: un rayo de luz cada 8 cuadros desde arriba a la izquierda, fuera de pantalla
             if ((fx_frame & 7) == 0) {
-                int k = rand() % 3 + 1;
+                int k = azar() % 3 + 1;
                 int16_t step = (int16_t)((int16_t)((k << 16) / 360) / 4);   // 45, 91 o 136 por cuadro
-                int16_t thick = (int16_t)((rand() & 7) + 4);
-                int16_t len = (int16_t)(rand() % 0xe1 + 0x96);
-                int16_t delay = (int16_t)(rand() % 10);
-                int16_t y = (int16_t)-(rand() % 0xc0);
-                int16_t x = (int16_t)-(rand() % 0xc0);
+                int16_t thick = (int16_t)((azar() & 7) + 4);
+                int16_t len = (int16_t)(azar() % 0xe1 + 0x96);
+                int16_t delay = (int16_t)(azar() % 10);
+                int16_t y = (int16_t)-(azar() % 0xc0);
+                int16_t x = (int16_t)-(azar() % 0xc0);
                 Particle p = {.type = 3, .ch = (int16_t)(c + 10), .x = x, .y = y, .delay = delay,
                               .bucket = clamp_bucket(bucket), .p8 = len, .p9 = thick,
                               .p10 = 0x2000, .p11 = step};

@@ -1,16 +1,23 @@
 // ccrt: reimplementación del motor de CROSS†CHANNEL FINAL COMPLETE (WillPlus, 2014).
 #include <SDL3/SDL.h>
+// Bucle por callbacks de SDL (SDL_AppInit / SDL_AppIterate / SDL_AppEvent / SDL_AppQuit): lo necesitan el
+// navegador y Android; en Windows además da WinMain y argv en UTF-8.
+#define SDL_MAIN_USE_CALLBACKS 1
+#include <SDL3/SDL_main.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "azar.h"
 #include "app.h"
+#include "conf.h"
 #include "escala.h"
 #include "exe.h"
 #include "font.h"
 #include "fx.h"
 #include "mods.h"
+#include "plat.h"
 #include "pruebas.h"
 #include "render.h"
 #include "save.h"
@@ -61,6 +68,32 @@ int load_slot(Vm *vm, int kind, int i)
     return load_raw_slot(vm, s, i);
 }
 
+// -h: la lista completa, con lo que va en cada número, está en docs/options.md (solo en inglés)
+static const char AYUDA[] =
+    "usage: ccrt [options] [game folder]\n"
+    "The folder is the one holding cc.exe and data/; without it, CCRT_GAME (on Android, files/juego).\n"
+    "\n"
+    "  -V n        play a movie at startup, then the title: 0 OP, 1 OP B, 2 ED\n"
+    "  -c          continue: load the newest save (normal or quick); without saves, normal start\n"
+    "  -t          start at the title (no logos)\n"
+    "  -s n        start at scene n (-e m: from entry m); shows that scene's story\n"
+    "  -m n        start as EXTRA STORY (1..9) or DIARY (10..23)\n"
+    "  -h          this help\n"
+    "\n"
+    "Tests (numbers count frames, 60 per second):\n"
+    "  -a          advance on its own and pick the first choice (no gamepads)\n"
+    "  -f n        quit at frame n (no exit dialog, no gamepads)\n"
+    "  -o dir n    up to n screenshots in dir (one per page, or the -S one)\n"
+    "  -S n        screenshot at frame n\n"
+    "  -K n        SKIP (Z key) from frame n\n"
+    "  -Q n        quick save at frame n\n"
+    "  -L          load the quick save at startup\n"
+    "  -M n        right click (menu) at frame n\n"
+    "  -T n        TITLE at frame n and Yes 30 frames later\n"
+    "  -v          print every text line, choice and unimplemented instruction (shows the story)\n"
+    "\n"
+    "Environment variables and per-platform notes: docs/options.md\n";
+
 // Partida nueva desde el título (start_mode 0) o desde EXTRA STORY / DIARY (DAT_00514a90)
 void app_new_game(App *a, int start_mode)
 {
@@ -88,8 +121,8 @@ void app_request_exit(App *a, int from_esc)
     if (!headless && a->sd && sd_rd32(a->sd + SD_EXIT_CONFIRM) != 0) {
         // FUN_00415780: MessageBoxW(DAT_067cf9e0, L"終了しますか？", L"確認", 1 [MB_OKCANCEL])
         static const SDL_MessageBoxButtonData btns[2] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Aceptar"},
-            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancelar"},
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "OK"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
         };
         SDL_MessageBoxData mb = {
             SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT,
@@ -104,6 +137,8 @@ void app_request_exit(App *a, int from_esc)
         if (SDL_ShowMessageBox(&mb, &btn) && btn != 1) {
             SDL_FlushEvent(SDL_EVENT_QUIT);
             SDL_FlushEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED);
+            entrada_descartar(SDL_EVENT_QUIT);
+            entrada_descartar(SDL_EVENT_WINDOW_CLOSE_REQUESTED);
             return;
         }
     }
@@ -128,18 +163,37 @@ void app_request_exit(App *a, int from_esc)
     a->running = 0;
 }
 
-int main(int argc, char **argv)
+// Estado de la aplicación entre callbacks
+static App app;
+static Pruebas pr;
+static char data[1100];
+static int iniciado;
+static int pautar_aca;   // navegador: SDL_AppIterate llega con cada cuadro de pantalla y se saltean los de más
+
+SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
 {
-    static App app;
-    static Pruebas pr;
     App *a = &app;
     Pruebas *p = &pr;
     a->pr = p;
-    int start_mode = 0, scene = 0, entry = 0, scene_set = 0, force_title = 0;
+    int start_mode = 0, scene = 0, entry = 0, scene_set = 0, force_title = 0, video_ini = -1, continuar = 0;
+    conf_load();   // ccrt.ini: lo usan las partidas (partidas =) y Android (archivos_compartidos =)
+    plat_pedir_archivos();   // Android: la carpeta compartida ccrt/, una sola vez
+    // Sin argumentos (Android, o un acceso directo): los de args.txt, si hay (plat_args)
+    static char *extra[32];
+    if (argc <= 1) {
+        int n = plat_args(extra + 1, 31);
+        if (n > 0) { extra[0] = argv[0]; argv = extra; argc = n + 1; }
+    }
     const char *game = getenv("CCRT_GAME");
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help") || !strcmp(argv[i], "--ayuda")) {
+            printf("%s", AYUDA);
+            return SDL_APP_SUCCESS;
+        }
         if (!strcmp(argv[i], "-s") && i + 1 < argc) { scene = atoi(argv[++i]); scene_set = 1; }
+        else if (!strcmp(argv[i], "-c") || !strcmp(argv[i], "--continue")) continuar = 1;   // extra: la partida más nueva
         else if (!strcmp(argv[i], "-t")) force_title = 1;                               // título aunque haya -a
+        else if (!strcmp(argv[i], "-V") && i + 1 < argc) { video_ini = atoi(argv[++i]); force_title = 1; }   // video 0 OP, 1 OP B, 2 ED; después el título
         else if (!strcmp(argv[i], "-Q") && i + 1 < argc) p->qsave_at = atoi(argv[++i]);  // prueba: guardado rápido
         else if (!strcmp(argv[i], "-M") && i + 1 < argc) p->menu_at = atoi(argv[++i]);   // prueba: clic derecho
         else if (!strcmp(argv[i], "-T") && i + 1 < argc) p->tconf_at = atoi(argv[++i]);  // prueba: TITLE y Sí 30 después
@@ -154,11 +208,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-o") && i + 2 < argc) { p->shots = argv[++i]; p->max_shots = atoi(argv[++i]); }
         else game = argv[i];
     }
+    if (!game) game = plat_dir_juego();
     if (!game) {
-        fprintf(stderr, "uso: ccrt [-s escena (0 = arranque normal)] [-e entrada] [-v] <carpeta del juego>\n");
-        return 1;
+        fprintf(stderr, "%s", AYUDA);
+        return SDL_APP_FAILURE;
     }
-    char path[1200], data[1100];
+    char path[1200];
     snprintf(data, sizeof data, "%s/data", game);
     mods_init(game, data);
     mods_archivo(data, "sn.bin", path, sizeof path);
@@ -167,16 +222,34 @@ int main(int argc, char **argv)
     a->entry = entry;
 
     Vm *vm = &a->vm;
-    if (vm_load(vm, path)) return 1;
+    if (vm_load(vm, path)) {
+        // sin consola (Android, Windows desde el escritorio): decirlo en pantalla
+        if (!p->autoplay && p->max_frames <= 0) {
+            char m[1400];
+            snprintf(m, sizeof m, "Game not found in:\n%s\n\nCopy the CROSS†CHANNEL FINAL COMPLETE folder there "
+                     "(the one holding cc.exe and data/).", game);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ccrt", m, NULL);
+        }
+        return SDL_APP_FAILURE;
+    }
     pruebas_init(p, vm);
     vm->verbose = p->verbose;
     snprintf(path, sizeof path, "%s/bg.cpk", data);
-    if (cpk_open(&bg_cpk, path)) { fprintf(stderr, "no pude abrir %s\n", path); return 1; }
+    if (cpk_open(&bg_cpk, path)) { fprintf(stderr, "no pude abrir %s\n", path); return SDL_APP_FAILURE; }
 
-    // Wayland primero; SDL_VIDEODRIVER en el entorno sigue teniendo prioridad
+    // Wayland primero (en Linux y BSD; el resto tiene un solo driver); SDL_VIDEODRIVER en el entorno manda
+#if defined(SDL_PLATFORM_LINUX) || defined(SDL_PLATFORM_FREEBSD) || defined(SDL_PLATFORM_OPENBSD) || defined(SDL_PLATFORM_NETBSD)
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
     SDL_SetHint(SDL_HINT_APP_ID, "ccrt");
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { fprintf(stderr, "%s\n", SDL_GetError()); return 1; }
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Atrás llega como SDLK_AC_BACK (entrada.c)
+    // 0x446378..0x446385: srand(GetTickCount()). Las pruebas (-a, -f) y CCRT_SEMILLA usan una fija
+    const char *semilla = getenv("CCRT_SEMILLA");
+    if (semilla) azar_semilla((uint32_t)strtoul(semilla, NULL, 0));
+    else if (!p->autoplay && p->max_frames <= 0) azar_semilla((uint32_t)SDL_GetTicks());
+    // Las pruebas (-a, -f) no leen los mandos conectados: un mando real metería entradas al azar
+    int mandos = (!p->autoplay && p->max_frames <= 0) || getenv("CCRT_MANDO");
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | (mandos ? SDL_INIT_GAMEPAD : 0))) { fprintf(stderr, "%s\n", SDL_GetError()); return SDL_APP_FAILURE; }
     entrada_init();
     snd_init(data);
     pruebas_audio(p);
@@ -184,7 +257,7 @@ int main(int argc, char **argv)
     if (a->win) ren = escala_crear_renderer(a->win);
     if (!a->win || !ren) {
         fprintf(stderr, "%s\n", SDL_GetError());
-        return 1;
+        return SDL_APP_FAILURE;
     }
     // 1280x720 píxeles reales, como el original: con escala de pantalla (p. ej. 1.25 en Wayland) se achica
     // el tamaño lógico de la ventana para que no se agrande la imagen.
@@ -194,6 +267,7 @@ int main(int argc, char **argv)
     SDL_SetRenderVSync(ren, 1);
     escala_init(ren);
     texthooker_init();
+    juego_texthooker(a);   // minar desde el historial
     const char *env_win = getenv("CCRT_VENTANA");   // pruebas: tamaño inicial de la ventana, «2560x1440»
     int vw, vh;
     if (env_win && sscanf(env_win, "%dx%d", &vw, &vh) == 2) SDL_SetWindowSize(a->win, vw, vh);
@@ -208,7 +282,7 @@ int main(int argc, char **argv)
 
     a->screen = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, SW, SH);
     frame_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, SW, SH);
-    if (trans_init(&a->trans, ren, &bg_cpk)) { fprintf(stderr, "no pude inicializar transiciones\n"); return 1; }
+    if (trans_init(&a->trans, ren, &bg_cpk)) { fprintf(stderr, "no pude inicializar transiciones\n"); return SDL_APP_FAILURE; }
 
     sd_init(game);
     a->sd = sd_data();
@@ -218,12 +292,23 @@ int main(int argc, char **argv)
     option_apply(vm);
     const char *env_open = getenv("CCRT_OPEN");   // pruebas sin ventana: splash / save / load / qload / option / help / backlog
     // Arranque normal (sin -s, -a, -L, -t ni CCRT_OPEN): logos de inicio (modo 0, FUN_00407260) -> título (modo 1)
-    a->in_splash = (!scene_set && !p->autoplay && !p->qload_start && !force_title && !env_open) ||
+    a->in_splash = (!scene_set && !p->autoplay && !p->qload_start && !force_title && !env_open && !continuar) ||
                    (env_open && !strcmp(env_open, "splash"));
     a->in_title = force_title;
     if (a->in_splash && splash_init(&a->splash)) { a->in_splash = 0; a->in_title = 1; }
     if (a->in_title && open_title(&a->title)) a->in_title = 0;
-    if (!a->in_splash && !a->in_title) { vm->start_mode = start_mode; vm_start(vm, scene, entry); }
+    // -c: cargar la partida más nueva como LOAD desde el título (pantallas.c, SL_ACT_LOAD); sin partidas,
+    // arranque normal
+    int ki = SAVE_NORMAL, si = continuar ? sd_newest_any(&ki) : -1;
+    if (continuar && si >= 0 && !load_slot(vm, ki, si)) {
+        fprintf(stderr, "continuar: ranura %s %d\n", ki == SAVE_QUICK ? "rápida" : "normal", si + 1);
+    } else if (continuar && !splash_init(&a->splash)) {
+        fprintf(stderr, "continuar: no hay partidas guardadas\n");
+        a->in_splash = 1;
+    } else if (!a->in_splash && !a->in_title) {
+        vm->start_mode = start_mode;
+        vm_start(vm, scene, entry);
+    }
     a->mx = a->my = -1;
     if (getenv("CCRT_MOUSE")) sscanf(getenv("CCRT_MOUSE"), "%f,%f", &a->mx, &a->my);   // pruebas sin ventana
     a->sysmenu = (SysMenu){0, -1, -1};
@@ -264,37 +349,121 @@ int main(int argc, char **argv)
     // velocidad); el juego está pensado para 60 cuadros de lógica por segundo, así que pautamos a 60.
     const char *vd = SDL_GetCurrentVideoDriver();
     a->pace = (!(vd && !strcmp(vd, "offscreen")) || getenv("CCRT_PACE")) && !getenv("CCRT_NOPACE");
-    Uint64 next_tick = SDL_GetTicksNS();
-    while (a->running) {
-        if (a->pace) {
-            Uint64 now = SDL_GetTicksNS();
-            if (now < next_tick) SDL_DelayPrecise(next_tick - now);
-            next_tick += 1000000000ull / 60;
-            now = SDL_GetTicksNS();
-            if (now > next_tick + 100000000ull) next_tick = now;   // nos atrasamos mucho: no correr para alcanzar
-        }
-        vm->playtime++;   // DAT_00514aa4: cuadros, en todos los modos (0x4150c4)
-        Entrada in = {0};
-        in.qsave = p->qsave_at && a->frame == p->qsave_at;
-        in.qload = p->qload_start && a->frame == 1;
-        in.open_sl_mode = -1;
-        if (p->max_frames && ++a->frame > p->max_frames) break;
-        if (p->open_bl_at && a->frame == p->open_bl_at) { in.open_bl = 1; p->open_bl_at = 0; p->autoplay = 0; }
-        if (p->autoplay) pruebas_autoplay(p, a, &in);
-        in.in_game = app_in_game(a);
-        // cobertura: la partida terminó y volvió al título o a EXTRA (final o fin de capítulo): salir
-        if (in.in_game) p->played = 1;
-        else if ((p->cover_path || p->ruta) && p->played && (a->in_title || a->in_es)) {
-            if (p->ruta) pruebas_ruta_registro(p, vm);
-            a->running = 0;
-        }
-        entrada_leer(a, &in, in.in_game);
-        if (!a->running) break;
-        vm_rumble_step(vm);
-        entrada_rumble(vm->rumble_lo, vm->rumble_hi);
-        if (pantallas_cuadro(a, &in)) continue;
-        juego_cuadro(a, &in);
+    // SDL llama a SDL_AppIterate 60 veces por segundo (sin pautar: lo más rápido que pueda). En el navegador
+    // SDL lo haría con setTimeout, que da unas 50: ahí va con requestAnimationFrame y se pauta en SDL_AppIterate.
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    pautar_aca = a->pace;
+    SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, "0");
+#else
+    SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, a->pace ? "60" : "0");
+#endif
+    if (video_ini >= 0) {   // -V: el video ya, con el título abierto debajo (para probar los videos)
+        SDL_SetRenderTarget(ren, frame_tex);
+        const char *mf = getenv("CCRT_MOVIE_FRAMES"), *ms = getenv("CCRT_MOVIE_SHOT");
+        a->video = movie_abrir(ren, data, video_ini, 1, present, !a->pace, mf ? atoi(mf) : 0, ms);
+        a->video_origen = 2;
     }
+    iniciado = 1;
+    return SDL_APP_CONTINUE;
+}
+
+// Un video en curso ocupa la vuelta entera, como el bucle bloqueante de FUN_00403880: no cuenta cuadros
+// ni tiempo jugado. Al terminar sigue lo que venía después en el original.
+static void app_video(App *a)
+{
+    int r = movie_cuadro(a->video);
+    if (r == MOVIE_SIGUE) return;
+    a->video = NULL;
+    if (r == MOVIE_QUIT) app_request_exit(a, 0);
+    if (a->video_origen == 1) { a->alb.movie_back = 1; return; }
+    if (a->video_origen == 2) return;   // -V: sigue el título
+    trans_reset(&a->trans);
+    juego_cuadro_resto(a, &a->video_in);
+}
+
+// Un cuadro de lógica (antes, una vuelta del while de main)
+SDL_AppResult SDL_AppIterate(void *estado)
+{
+    App *a = &app;
+    Pruebas *p = a->pr;
+    Vm *vm = &a->vm;
+    // 60 por segundo aunque la pantalla vaya a 120 o 144; sin correr para alcanzar. Los videos no: deciden
+    // cada cuadro por el reloj (movie_cuadro), así que con cada refresco de la pantalla cada cuadro sale en el
+    // primero que corresponde (a 144 Hz, pautado a 60 salía cada 2 o 3 refrescos: tironeos)
+    if (pautar_aca && !app.video) {
+        static Uint64 prox;
+        Uint64 ahora = SDL_GetTicksNS();
+        if (!prox) prox = ahora;
+        if (ahora + 2000000ull < prox) return SDL_APP_CONTINUE;   // todavía no (2 ms de margen por el vsync)
+        prox += 1000000000ull / 60;
+        if (ahora > prox + 100000000ull) prox = ahora;
+    }
+    static int fps = -1;   // CCRT_FPS=1: vueltas por segundo y estado, para ver si una plataforma no llega a 60
+    static Uint64 fps_t;
+    static int fps_n;
+    static Uint64 fps_max, fps_suma;   // la vuelta más lenta y el tiempo ocupado en el último segundo (ns)
+    static Uint64 fps_ant, fps_hueco;  // el mayor intervalo entre dos vueltas (lo que se ve como traba)
+    if (fps < 0) { fps = getenv("CCRT_FPS") != NULL; fps_t = SDL_GetTicks(); }
+    if (fps) {
+        Uint64 t = SDL_GetTicksNS();
+        if (fps_ant && t - fps_ant > fps_hueco) fps_hueco = t - fps_ant;
+        fps_ant = t;
+    }
+    if (fps && (++fps_n, SDL_GetTicks() - fps_t >= 1000)) {
+        fprintf(stderr, "fps %d, escena %d, espera %d, título %d, video %d, mouse %.0f,%.0f, eventos %d, lenta %.1f ms, "
+                "ocupado %.0f%%, hueco %.1f ms, menú %d, historial %d\n", fps_n, vm->scene, vm->wait, a->in_title, a->video ? movie_mostrados(a->video) : -1, a->mx,
+                a->my, entrada_contados(), fps_max / 1e6, fps_suma / 1e7, fps_hueco / 1e6, a->in_menu, a->in_bl);
+        fps_n = 0;
+        fps_max = fps_suma = fps_hueco = 0;
+        fps_t = SDL_GetTicks();
+    }
+    if (a->video) {
+        Uint64 t0 = fps ? SDL_GetTicksNS() : 0;
+        app_video(a);
+        if (fps) {
+            Uint64 d = SDL_GetTicksNS() - t0;
+            fps_suma += d;
+            if (d > fps_max) fps_max = d;
+        }
+        return a->running ? SDL_APP_CONTINUE : SDL_APP_SUCCESS;
+    }
+    vm->playtime++;   // DAT_00514aa4: cuadros, en todos los modos (0x4150c4)
+    Entrada in = {0};
+    in.qsave = p->qsave_at && a->frame == p->qsave_at;
+    in.qload = p->qload_start && a->frame == 1;
+    in.open_sl_mode = -1;
+    if (p->max_frames && ++a->frame > p->max_frames) return SDL_APP_SUCCESS;
+    if (p->open_bl_at && a->frame == p->open_bl_at) { in.open_bl = 1; p->open_bl_at = 0; p->autoplay = 0; }
+    if (p->autoplay) pruebas_autoplay(p, a, &in);
+    in.in_game = app_in_game(a);
+    // cobertura: la partida terminó y volvió al título o a EXTRA (final o fin de capítulo): salir
+    if (in.in_game) p->played = 1;
+    else if ((p->cover_path || p->ruta) && p->played && (a->in_title || a->in_es)) {
+        if (p->ruta) pruebas_ruta_registro(p, vm);
+        a->running = 0;
+    }
+    entrada_leer(a, &in, in.in_game);
+    if (!a->running) return SDL_APP_SUCCESS;
+    vm_rumble_step(vm);
+    entrada_rumble(vm->rumble_lo, vm->rumble_hi);
+    if (pantallas_cuadro(a, &in)) return a->running ? SDL_APP_CONTINUE : SDL_APP_SUCCESS;
+    juego_cuadro(a, &in);
+    return a->running ? SDL_APP_CONTINUE : SDL_APP_SUCCESS;
+}
+
+SDL_AppResult SDL_AppEvent(void *estado, SDL_Event *e)
+{
+    entrada_evento(e);   // los lee el próximo cuadro (entrada_leer, el video)
+    return SDL_APP_CONTINUE;
+}
+
+void SDL_AppQuit(void *estado, SDL_AppResult resultado)
+{
+    if (!iniciado) return;   // falló SDL_AppInit: como antes, salir sin más
+    App *a = &app;
+    Pruebas *p = a->pr;
+    Vm *vm = &a->vm;
+    uint8_t *sd = a->sd;
     sd_wr32(sd + SD_PLAYTIME, vm->playtime);
     sd_flush();
     pruebas_fin(p, vm);
@@ -315,7 +484,5 @@ int main(int argc, char **argv)
     trans_free(&a->trans);
     cpk_close(&bg_cpk);
     snd_quit();
-    entrada_quit();
-    SDL_Quit();
-    return 0;
+    entrada_quit();   // SDL_Quit lo llama SDL después de SDL_AppQuit
 }

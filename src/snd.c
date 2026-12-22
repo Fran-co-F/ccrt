@@ -24,7 +24,7 @@ static SDL_AudioDeviceID dev;
 static Cpk bgm_cpk, se_cpk, vo_cpk;
 static Chan bgm, se[SND_SE_CH], voice;
 // Volúmenes de configuración (FUN_00422db0: 0..128 / 128.0f; por defecto FUN_00423130)
-static float vol_voice = 1.0f, vol_bgm = 64.0f / 128.0f, vol_se = 90.0f / 128.0f, vol_sys = 64.0f / 128.0f;
+static float vol_voice = 1.0f, vol_bgm = 64.0f / 128.0f, vol_sys = 64.0f / 128.0f;   // efectos: cfg_se
 // Volumen del guion (ops 74/75, 0..100; DAT_06981b94 y b84..b8c) y de configuración entero (b98, b90):
 // el original da a CRI ftol(guion * configuración / 100.0) * (1/128), 0x427f3b / 0x430508
 static int cfg_bgm = 64, cfg_se = 90, sv_bgm = 100, sv_se[SND_SE_CH] = {100, 100, 100};
@@ -253,7 +253,6 @@ void snd_set_volumes(int v_voice, int v_bgm, int v_se, int v_sys)
 {
     vol_voice = clamp_vol(v_voice);
     vol_bgm = clamp_vol(v_bgm);
-    vol_se = clamp_vol(v_se);
     vol_sys = clamp_vol(v_sys);
     cfg_bgm = v_bgm < 0 ? 0 : v_bgm > 128 ? 128 : v_bgm;
     cfg_se = v_se < 0 ? 0 : v_se > 128 ? 128 : v_se;

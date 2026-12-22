@@ -1,7 +1,5 @@
 # ccrt text protocol (for yomiocr, Yomitan and Anki)
 
-**Español:** [protocolo.md](protocolo.md)
-
 ccrt opens a WebSocket server on `127.0.0.1:6677` (port configurable with `texthooker=` in
 `~/.config/ccrt/ccrt.ini`; `0` turns it off). It only listens on this machine. It has two channels,
 depending on the path the client connects to.
@@ -20,7 +18,7 @@ Every message is a JSON object with a `tipo` (type) field.
 On connection, followed by the last line if there is one:
 
 ```json
-{"tipo":"hola","protocolo":1,"juego":"CROSS CHANNEL"}
+{"tipo":"hola","protocolo":2,"juego":"CROSS CHANNEL"}
 ```
 
 Each new line:
@@ -48,8 +46,30 @@ matched.
 | `{"pedir":"captura"}` (screenshot) | `{"tipo":"captura","ruta":"…/captura-0.png","ancho":1280,"alto":720}`: the current screen, at 1280×720 and without the scaling filter |
 | `{"pedir":"voz","id":11704}` (voice) | `{"tipo":"voz","id":11704,"ruta":"…/voz-11704.wav"}`: the voice as 16-bit 48 kHz mono WAV |
 | `{"pedir":"linea"}` (line) | the last `linea` event |
+| `{"pedir":"buscar","antes":"…","texto":"…","despues":"…","archivos":1}` | the page (on screen or in the history) that contains `texto`, see below |
 
 On failure: `{"tipo":"error","pedido":"captura"}` (or `voz`, `linea`, `desconocido`).
+
+### Search (mining from the history)
+
+`texto` is the word; `antes` and `despues` are what the OCR read around it (may be empty). ccrt looks
+for `texto` in the page on screen and in the 1024 entries of its history (the same as the BACKLOG,
+including those skipped through) and picks the one that matches the most context, byte by byte on each
+side; on a tie, the newest. With `"archivos":1` it also writes its voice and screenshot:
+
+```json
+{"tipo":"encontrada","texto":"…","voz":11704,"atras":3,"coincide":24,
+ "ruta_voz":"…/voz-11704.wav","ruta_captura":"…/captura-2.png"}
+```
+
+- `atras`: 0 = the page on screen, 1 = the previous one...
+- `coincide`: context bytes that match (more = more certain it's that one).
+- `ruta_captura`: the screen as it was when that page finished appearing. ccrt keeps the last
+  `capturas_historial` pages in memory (`ccrt.ini`, 16 by default, ~2.7 MB each; 0 turns it off); if
+  it's older, `""`. For the page on screen with no stored screenshot, the current screen.
+- If `texto` isn't in any of them: `{"tipo":"error","pedido":"buscar"}`.
+
+Everything travels as JSON text; voice and image go as files, only the path is sent.
 
 Files are written to `$XDG_RUNTIME_DIR/ccrt/` (or `/tmp/ccrt-<uid>/`). Screenshots rotate among 8 names,
 so copy them or upload them to Anki right away (AnkiConnect `storeMediaFile` accepts the path).

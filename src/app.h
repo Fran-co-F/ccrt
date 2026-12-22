@@ -8,6 +8,7 @@
 #include "backlog.h"
 #include "extrastory.h"
 #include "help.h"
+#include "movie.h"
 #include "music.h"
 #include "option.h"
 #include "playlog.h"
@@ -20,6 +21,18 @@
 #include "vm.h"
 
 typedef struct Pruebas Pruebas;
+
+// Entrada de un cuadro
+typedef struct {
+    UiInput ui;
+    int in_game;                                        // sin pantalla de sistema al empezar el cuadro
+    int click, key_h, key_b, key_v, key_a, key_z, key_space;
+    int qsave, qload;                                   // guardado rápido / cargar el último guardado rápido
+    int open_sl_mode, open_opt, open_help, open_bl;     // pantallas pedidas desde el juego
+    int jump_req;                                       // 1 escena siguiente (J / ítem 2), 2 no leído (R / ítem 3)
+    int ctrl_held, ctrl_edge;                           // bit 0x200 en 0x67cf5e0 / 0x67cf5e4 (Ctrl o RB del mando)
+    int hold_up, hold_down, hold_left, hold_right;      // direcciones mantenidas del mando (desplazar CG en ALBUM)
+} Entrada;
 
 typedef struct {
     SDL_Window *win;
@@ -36,6 +49,11 @@ typedef struct {
     int hover;           // opción de la elección bajo el mouse o elegida con el teclado
     int running;
     int frame;           // cuadros contados (solo con -f; las pruebas lo usan)
+    // Video en curso (FUN_00403880 bloquea; acá avanza un cuadro por vuelta, main.c): de dónde salió
+    // (0 guion, 1 ALBUM) y, del guion, la entrada del cuadro que lo empezó para terminarlo después
+    Movie *video;
+    int video_origen;
+    Entrada video_in;
 
     // Pantallas de sistema. El título queda abierto debajo de guardar / cargar / OPTION abiertos desde él.
     Splash splash;
@@ -65,17 +83,6 @@ typedef struct {
     int jump_fade;       // DAT_06981ae0 en estado 0x46 (+8 por cuadro hasta > 0x87)
 } App;
 
-// Entrada de un cuadro
-typedef struct {
-    UiInput ui;
-    int in_game;                                        // sin pantalla de sistema al empezar el cuadro
-    int click, key_h, key_b, key_v, key_a, key_z, key_space;
-    int qsave, qload;                                   // guardado rápido / cargar el último guardado rápido
-    int open_sl_mode, open_opt, open_help, open_bl;     // pantallas pedidas desde el juego
-    int jump_req;                                       // 1 escena siguiente (J / ítem 2), 2 no leído (R / ítem 3)
-    int ctrl_held, ctrl_edge;                           // bit 0x200 en 0x67cf5e0 / 0x67cf5e4 (Ctrl o RB del mando)
-    int hold_up, hold_down, hold_left, hold_right;      // direcciones mantenidas del mando (desplazar CG en ALBUM)
-} Entrada;
 
 // Ninguna pantalla de sistema abierta
 static inline int app_in_game(const App *a)
@@ -94,6 +101,10 @@ void app_request_exit(App *a, int from_esc);   // FUN_00415780 + modo 0x10 (0x41
 
 // entrada.c
 void entrada_init(void);
+void entrada_evento(const SDL_Event *e);
+int entrada_contados(void);   // eventos desde la última llamada
+int entrada_sacar(SDL_Event *e);
+void entrada_descartar(Uint32 tipo);
 void entrada_quit(void);
 void entrada_leer(App *a, Entrada *in, int in_game);
 void entrada_rumble(uint8_t lo, uint8_t hi);
@@ -105,3 +116,5 @@ void pantalla_mostrar(App *a, void (*dibujar)(App *a), const char *prefijo);
 
 // juego.c
 void juego_cuadro(App *a, Entrada *in);
+void juego_cuadro_resto(App *a, Entrada *in);   // lo que sigue al video del guion (op 39 sub 2)
+void juego_texthooker(App *a);   // extra: la página y el historial para el texthooker («buscar»)

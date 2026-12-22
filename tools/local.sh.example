@@ -1,0 +1,19 @@
+# Copy this file to tools/local.sh (git ignores it) and set the paths for your machine.
+# Read by ccrt.sh, the tools in tools/ and tools/comparar/og.py.
+
+# Installed game folder (the one holding cc.exe, sn.bin and data/*.cpk)
+export CCRT_GAME="$HOME/Games/CROSS†CHANNEL～FINAL COMPLETE～"
+
+# Reverse-engineering material (decompilation, disassembly, sn.dec), for tools/cobertura.*
+export CC_TOOLS="$HOME/src/cc-tools"
+
+# Only for comparing against the original (tools/comparar): a cloned Wine prefix, with a link
+# pfx/drive_c/Program Files (x86)/WILLPLUS/CROSS†CHANNEL～FINAL COMPLETE～ to the game folder,
+# and the proton executable (GE-Proton) used to run it
+export CCRT_OG_DIR="$HOME/Games/ccrt-og"
+export CCRT_PROTON="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton10-32/proton"
+
+# Only for Android (tools/deps.sh android, make android): NDK r27 or newer and the SDK with
+# build-tools and platforms;android-35
+export ANDROID_NDK_HOME="$HOME/android/android-ndk-r27d"
+export ANDROID_HOME="$HOME/android/sdk"

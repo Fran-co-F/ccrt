@@ -39,6 +39,41 @@ static void pad_close_id(SDL_JoystickID id)
     }
 }
 
+// Eventos que SDL entrega a SDL_AppEvent (main.c): se guardan acá y los lee el cuadro (entrada_leer, el
+// video), en el mismo orden en que los daba SDL_PollEvent.
+#define COLA 256
+static SDL_Event cola[COLA];
+static int cola_ini, cola_n;
+
+static int contados;   // para CCRT_FPS (main.c)
+int entrada_contados(void) { int n = contados; contados = 0; return n; }
+
+void entrada_evento(const SDL_Event *e)
+{
+    contados++;
+    if (cola_n == COLA) { cola_ini = (cola_ini + 1) % COLA; cola_n--; }   // llena: se pierde el más viejo
+    cola[(cola_ini + cola_n++) % COLA] = *e;
+}
+
+int entrada_sacar(SDL_Event *e)
+{
+    if (!cola_n) return 0;
+    *e = cola[cola_ini];
+    cola_ini = (cola_ini + 1) % COLA;
+    cola_n--;
+    return 1;
+}
+
+void entrada_descartar(Uint32 tipo)
+{
+    int n = cola_n, j = 0;
+    for (int i = 0; i < n; i++) {
+        SDL_Event e = cola[(cola_ini + i) % COLA];
+        if (e.type != tipo) cola[(cola_ini + j++) % COLA] = e;
+    }
+    cola_n = j;
+}
+
 void entrada_init(void)
 {
     int n = 0;
@@ -233,13 +268,105 @@ static void pad_leer(App *a, Entrada *in, int in_game)
     }
 }
 
+// Mouse: posición, opción bajo el puntero y clics (el original: WM_MOUSEMOVE / WM_LBUTTONDOWN)
+static void raton(App *a, Entrada *in, UiInput *ui, SDL_Event *e, int in_game)
+{
+    Vm *vm = &a->vm;
+    SDL_ConvertEventToRenderCoordinates(ren, e);
+    a->mx = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x;
+    a->my = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y;
+    if (in_game && vm->wait == W_CHOICE) {
+        int nh = choice_hit(vm->choice.nopt, a->mx, a->my);
+        if (nh >= 0 && nh != a->hover) snd_sys_play(4);
+        a->hover = nh;
+    }
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT) in->click = 1;
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_RIGHT) ui->rclick = 1;
+}
+
+// Pantalla táctil (extra, el original no la tiene). SDL convierte el primer dedo en mouse
+// (SDL_TOUCH_MOUSEID), pero el juego avanza al apretar: un gesto ya habría pasado una línea. Así que el
+// apretar de un toque espera a saber qué es:
+//   - se suelta enseguida y sin moverse: el clic, al soltar;
+//   - un segundo dedo: el menú de sistema (como el clic derecho; Atrás también lo abre);
+//   - se desliza hacia arriba: el historial (como la rueda);
+//   - se arrastra o se mantiene más de 250 ms: el apretar se entrega ya (deslizadores de OPTION).
+static struct {
+    int pendiente, anulado, dedos;   // anulado: el toque fue un gesto; se ignora hasta levantar los dedos
+    SDL_Event apretar;
+    Uint64 t0;
+    float x0, y0;                    // en píxeles de la ventana
+} toque;
+
+static void toque_entregar(App *a, Entrada *in, UiInput *ui, int in_game)
+{
+    if (!toque.pendiente) return;
+    toque.pendiente = 0;
+    raton(a, in, ui, &toque.apretar, in_game);
+}
+
+// Devuelve 1 si el evento era de un toque y ya se atendió
+static int toque_evento(App *a, Entrada *in, UiInput *ui, SDL_Event *e, int in_game)
+{
+    switch (e->type) {
+    case SDL_EVENT_FINGER_DOWN:
+        if (++toque.dedos == 2 && !toque.anulado) {
+            toque.pendiente = 0;
+            toque.anulado = 1;
+            ui->rclick = 1;   // como Atrás (SDLK_AC_BACK)
+        }
+        return 1;
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        if (toque.dedos > 0 && --toque.dedos == 0) toque.anulado = 0;
+        return 1;
+    case SDL_EVENT_FINGER_MOTION:
+        return 1;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (e->button.which != SDL_TOUCH_MOUSEID || e->button.button != SDL_BUTTON_LEFT) return 0;
+        if (!toque.anulado) {
+            toque.pendiente = 1;
+            toque.apretar = *e;
+            toque.t0 = SDL_GetTicks();
+            toque.x0 = e->button.x;
+            toque.y0 = e->button.y;
+        }
+        return 1;
+    case SDL_EVENT_MOUSE_MOTION: {
+        if (e->motion.which != SDL_TOUCH_MOUSEID) return 0;
+        if (toque.anulado) return 1;
+        if (!toque.pendiente) return 0;   // arrastre ya entregado: sigue como mouse
+        int h = 0;
+        SDL_GetWindowSize(a->win, NULL, &h);
+        float dx = e->motion.x - toque.x0, dy = e->motion.y - toque.y0;
+        if (dy < -0.12f * (float)h && SDL_fabsf(dx) < -dy) {   // hacia arriba, más vertical que horizontal
+            toque.pendiente = 0;
+            toque.anulado = 1;
+            ui->wheel += 1;
+            return 1;
+        }
+        // arrastre: lejos y no hacia arriba (eso puede ser todavía el deslizamiento)
+        int arriba = dy < 0 && SDL_fabsf(dx) < -dy;
+        if (!arriba && dx * dx + dy * dy > 0.04f * 0.04f * (float)h * (float)h) toque_entregar(a, in, ui, in_game);
+        return 0;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (e->button.which != SDL_TOUCH_MOUSEID) return 0;
+        if (toque.anulado) return 1;
+        toque_entregar(a, in, ui, in_game);
+        return 0;
+    }
+    return 0;
+}
+
 void entrada_leer(App *a, Entrada *in, int in_game)
 {
     Vm *vm = &a->vm;
     UiInput *ui = &in->ui;
     int close_req = 0, close_esc = 0;
     SDL_Event e;
-    while (SDL_PollEvent(&e)) {
+    while (entrada_sacar(&e)) {
+        if (toque_evento(a, in, ui, &e, in_game)) continue;
         switch (e.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:   // 0x415810.c:50 (WM_CLOSE -> FUN_00415780)
@@ -283,6 +410,8 @@ void entrada_leer(App *a, Entrada *in, int in_game)
                 SDL_SetWindowFullscreen(a->win, !fs);
             }
             if (e.key.key == SDLK_ESCAPE) { close_req = 1; close_esc = 1; }   // 0x415810.c:56 (FUN_004157f0)
+            // Atrás de Android (no está en el original): como el clic derecho, que un teléfono no tiene
+            else if (e.key.key == SDLK_AC_BACK) ui->rclick = 1;
             else if (e.key.key == SDLK_SPACE) {
                 in->key_space = 1;
                 if (!(a->in_alb && a->alb.state == 0xd2)) in->click = ui->ok = 1;
@@ -305,21 +434,12 @@ void entrada_leer(App *a, Entrada *in, int in_game)
             if (e.button.button == SDL_BUTTON_LEFT) ui->click = 1;
             break;
         case SDL_EVENT_MOUSE_MOTION:
-        case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-            SDL_ConvertEventToRenderCoordinates(ren, &e);
-            a->mx = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
-            a->my = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
-            if (in_game && vm->wait == W_CHOICE) {
-                int nh = choice_hit(vm->choice.nopt, a->mx, a->my);
-                if (nh >= 0 && nh != a->hover) snd_sys_play(4);
-                a->hover = nh;
-            }
-            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) in->click = 1;
-            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_RIGHT) ui->rclick = 1;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            raton(a, in, ui, &e, in_game);
             break;
         }
-        }
     }
+    if (toque.pendiente && SDL_GetTicks() - toque.t0 > 250) toque_entregar(a, in, ui, in_game);   // mantener
     ui->mx = a->mx;
     ui->my = a->my;
     ui->held = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0;

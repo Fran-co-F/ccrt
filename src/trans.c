@@ -1,3 +1,4 @@
+#include "azar.h"
 #include "trans.h"
 #include "img.h"
 #include "ui.h"
@@ -187,8 +188,8 @@ static void init_shatter(Trans *tr)
             q->row = r;
             q->x0 = (float)(q->col * 80);
             q->y0 = (float)(r * 80);
-            float ang = (float)(rand() % 360) * (float)(M_PI / 180.0);
-            int d = (rand() % 100) + 1;
+            float ang = (float)(azar() % 360) * (float)(M_PI / 180.0);
+            int d = (azar() % 100) + 1;
             float spd = 200.0f / (float)d;
             if (spd > 12.0f) spd = 12.0f;
             q->vx = sinf(ang) * spd * 0.4f;

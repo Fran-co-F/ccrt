@@ -11,7 +11,7 @@ OUT=$(realpath -m "$1"); MAX=${2:-60}; SIN=${3:-8}
 D=$(dirname "$(realpath "$0")")
 CCRT=$D/../../ccrt
 . "$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)/tools/local.sh" 2>/dev/null   # rutas de esta máquina (no va al repo)
-G=${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.ejemplo}
+G=${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.example}
 mkdir -p "$OUT/s" "$OUT/r" || exit 1
 export CCRT_NODRAW=1 CCRT_NOSOUND=1 CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=$OUT/s CCRT_MOVIE_FRAMES=1 \
        SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy CCRT_FECHA=1766400000

@@ -10,7 +10,7 @@ set -u
 OUT=$(realpath -m "$1"); N=${2:-30}
 CCRT=$(dirname "$(realpath "$0")")/../ccrt
 . "$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)/tools/local.sh" 2>/dev/null   # rutas de esta máquina (no va al repo)
-G=${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.ejemplo}
+G=${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.example}
 CC_TOOLS=${CC_TOOLS:?definí CC_TOOLS (material de ingeniería inversa)}; export CC_TOOLS
 mkdir -p "$OUT/runs" "$OUT/s" || exit 1
 export CCRT_COVER=$OUT/cover.bin CCRT_NODRAW=1 CCRT_NOSOUND=1 CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=$OUT/s CCRT_MOVIE_FRAMES=1 \

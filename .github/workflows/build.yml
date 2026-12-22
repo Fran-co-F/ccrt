@@ -1,0 +1,66 @@
+# Builds ccrt on every platform (docs/platforms.md). macOS is only tested here: there's no Mac.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git sdl3 ffmpeg shaderc pkgconf
+      - uses: actions/checkout@v4
+      - run: make -j"$(nproc)"
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install sdl3 ffmpeg pkgconf shaderc
+      - run: make -j"$(sysctl -n hw.ncpu)"
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nasm
+      - run: tools/deps.sh win64
+      - run: make -j"$(nproc)" win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccrt-windows
+          path: dist/win64/
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nasm libarchive-tools zip
+      # the runner ships the NDK and SDK; build-tools 35.0.0 and android-35 are installed just in case
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-35" > /dev/null
+      - run: tools/deps.sh android
+      - run: make -j"$(nproc)" android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccrt-android
+          path: dist/android/ccrt.apk
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git third_party/emsdk
+          third_party/emsdk/emsdk install latest
+          third_party/emsdk/emsdk activate latest
+      - run: |
+          . third_party/emsdk/emsdk_env.sh
+          tools/deps.sh web
+          make -j"$(nproc)" web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccrt-web
+          path: dist/web/

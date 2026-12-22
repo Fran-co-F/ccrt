@@ -1,12 +1,12 @@
 #include "escala.h"
 
-#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "conf.h"
+#include "plat.h"
 
 #ifdef CCRT_SHADERC
 #include <shaderc/shaderc.h>
@@ -236,18 +236,18 @@ static int cargar_mpv(const char *ruta)
             char dir[32] = "", arg[1000] = "";
             sscanf(l + 3, "%31s %999[^\n]", dir, arg);
             if (!strcmp(dir, "HOOK")) {
-                if (!p->hook[0]) snprintf(p->hook, sizeof p->hook, "%s", arg);
+                if (!p->hook[0]) snprintf(p->hook, sizeof p->hook, "%.31s", arg);
                 if (!strcmp(arg, "LUMA") || !strcmp(arg, "CHROMA") || !strcmp(arg, "ALPHA")) {
                     fprintf(stderr, "escala: %s engancha %s (ccrt solo tiene RGB)\n", ruta, arg);
                     err = 1;
                 }
             } else if (!strcmp(dir, "BIND")) {
                 if (p->n_bind == MAX_BIND) err = 1;
-                else snprintf(p->bind[p->n_bind++], 32, "%s", arg);
-            } else if (!strcmp(dir, "SAVE")) snprintf(p->save, sizeof p->save, "%s", arg);
-            else if (!strcmp(dir, "WIDTH")) snprintf(p->ancho, sizeof p->ancho, "%s", arg);
-            else if (!strcmp(dir, "HEIGHT")) snprintf(p->alto, sizeof p->alto, "%s", arg);
-            else if (!strcmp(dir, "WHEN")) snprintf(p->cuando, sizeof p->cuando, "%s", arg);
+                else snprintf(p->bind[p->n_bind++], 32, "%.31s", arg);
+            } else if (!strcmp(dir, "SAVE")) snprintf(p->save, sizeof p->save, "%.31s", arg);
+            else if (!strcmp(dir, "WIDTH")) snprintf(p->ancho, sizeof p->ancho, "%.127s", arg);
+            else if (!strcmp(dir, "HEIGHT")) snprintf(p->alto, sizeof p->alto, "%.127s", arg);
+            else if (!strcmp(dir, "WHEN")) snprintf(p->cuando, sizeof p->cuando, "%.127s", arg);
             else if (!strcmp(dir, "COMPUTE") || !strcmp(dir, "TEXTURE") || !strcmp(dir, "BUFFER")) {
                 fprintf(stderr, "escala: %s usa //!%s, no soportado\n", ruta, dir);
                 err = 1;
@@ -438,24 +438,17 @@ static int cmp_nombre(const void *a, const void *b)
 
 static void buscar_shaders(const char *dir)
 {
-    DIR *d = opendir(dir);
-    if (!d) return;
-    char *nombres[MAX_OPC];
     int n = 0;
-    struct dirent *e;
-    while ((e = readdir(d)) && n < MAX_OPC) {
-        size_t l = strlen(e->d_name);
-        if (l > 5 && !strcmp(e->d_name + l - 5, ".glsl")) nombres[n++] = strdup(e->d_name);
-    }
-    closedir(d);
+    char **nombres = SDL_GlobDirectory(dir, "*.glsl", 0, &n);
+    if (!nombres) return;
     qsort(nombres, (size_t)n, sizeof nombres[0], cmp_nombre);
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && i < MAX_OPC; i++) {
         char ruta[1024], nom[96];
         snprintf(ruta, sizeof ruta, "%s/%s", dir, nombres[i]);
         snprintf(nom, sizeof nom, "%.*s", (int)strlen(nombres[i]) - 5, nombres[i]);
         agregar(nom, F_MPV, ruta);
-        free(nombres[i]);
     }
+    SDL_free(nombres);
 }
 
 SDL_Renderer *escala_crear_renderer(SDL_Window *win)
@@ -508,10 +501,10 @@ void escala_init(SDL_Renderer *ren)
         agregar("bicubico", F_BICUBICO, NULL);
         // Carpetas de shaders de mpv: CCRT_SHADERS, la de configuración y la que está al lado del ejecutable
         char d[1024];
-        const char *e = getenv("CCRT_SHADERS"), *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+        const char *e = getenv("CCRT_SHADERS");
         if (e && *e) buscar_shaders(e);
-        if (x && *x) { snprintf(d, sizeof d, "%s/ccrt/shaders", x); buscar_shaders(d); }
-        else if (h && *h) { snprintf(d, sizeof d, "%s/.config/ccrt/shaders", h); buscar_shaders(d); }
+        snprintf(d, sizeof d, "%.1000sshaders", plat_dir_config());   // ~/.config/ccrt/shaders en Linux
+        buscar_shaders(d);
         const char *base = SDL_GetBasePath();
         if (base) { snprintf(d, sizeof d, "%sshaders", base); buscar_shaders(d); }
     }
@@ -525,12 +518,21 @@ void escala_init(SDL_Renderer *ren)
         fprintf(stderr, "escala: renderer %s, %d filtros, usando «%s»\n", nombre ? nombre : "?", n_opc, opc[actual].nombre);
 }
 
+// El nombre que se ve en pantalla (en inglés, como la documentación); en ccrt.ini queda el interno
+static const char *nombre_visible(const char *n)
+{
+    if (!strcmp(n, "lineal")) return "linear";
+    if (!strcmp(n, "cercano")) return "nearest";
+    if (!strcmp(n, "bicubico")) return "bicubic";
+    return n;
+}
+
 void escala_ciclar(int dir)
 {
     if (n_opc < 2) return;
     actual = (actual + dir + n_opc) % n_opc;
     conf_set("filtro", opc[actual].nombre);
-    snprintf(aviso, sizeof aviso, "Filtro: %s", opc[actual].nombre);
+    snprintf(aviso, sizeof aviso, "Filter: %s", nombre_visible(opc[actual].nombre));
     aviso_hasta = SDL_GetTicks() + 2000;
 }
 

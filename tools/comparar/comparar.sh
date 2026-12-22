@@ -12,7 +12,7 @@ OUT=$(realpath -m "$1"); N=${2:-100}
 AQUI=$(dirname "$(realpath "$0")")
 CCRT=$(realpath "$AQUI/../../ccrt")
 . "$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)/tools/local.sh" 2>/dev/null   # rutas de esta máquina (no va al repo)
-GAME=${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.ejemplo}
+GAME=${CCRT_GAME:?definí CCRT_GAME o tools/local.sh, ver tools/local.sh.example}
 mkdir -p "$OUT"
 REC=$((0x618))
 tiene=0; [ -f "$OUT/og.st" ] && tiene=$(( $(stat -c %s "$OUT/og.st") / REC ))

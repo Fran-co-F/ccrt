@@ -72,6 +72,8 @@ uint8_t *sd_slot(int kind, int i);
 int sd_used(int kind, int i);
 int sd_any(int kind);
 int sd_newest(int kind);                  // FUN_0041b590: la de fecha más nueva, -1 si no hay
+// Extra (-c): la más nueva entre las normales y las rápidas (las automáticas son rápidas); -1 si no hay
+int sd_newest_any(int *kind);
 int sd_write_slot(int kind, int i, const uint8_t *slot, uint32_t flags);
 // Guardado rápido / automático: la primera libre; si están las 100 llenas se corren y va en la 99
 int sd_quick(const uint8_t *slot, uint32_t flags);

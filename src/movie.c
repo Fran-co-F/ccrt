@@ -7,6 +7,8 @@
 #include <libswresample/swresample.h>
 #include <stdio.h>
 
+#include "app.h"
+#include "plat.h"
 #include "snd.h"
 
 // Tabla 0x4cb298 de cc.exe
@@ -51,7 +53,7 @@ static int poll_skip(int skippable)
 {
     SDL_Event e;
     int skip = 0;
-    while (SDL_PollEvent(&e)) {
+    while (entrada_sacar(&e)) {
         if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) return 2;
         if (!skippable) continue;
         if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) skip = 1;
@@ -67,112 +69,189 @@ static int poll_skip(int skippable)
     return skip;
 }
 
-int movie_play(SDL_Renderer *ren, const char *datadir, int index, int skippable, void (*present)(void), int fast,
-               int max_frames, const char *shot)
+// El .wmv se lee con plat_leer (en el navegador, de a pedazos del archivo que eligió el usuario)
+typedef struct {
+    PlatArchivo *f;
+    int64_t pos;
+} Fuente;
+
+static int io_leer(void *op, uint8_t *buf, int n)
 {
-    if (index < 0 || index > 2) return MOVIE_ERROR;
+    Fuente *fu = op;
+    size_t r = plat_leer(fu->f, fu->pos, buf, (size_t)n);
+    fu->pos += (int64_t)r;
+    return r ? (int)r : AVERROR_EOF;
+}
+
+static int64_t io_buscar(void *op, int64_t off, int donde)
+{
+    Fuente *fu = op;
+    if (donde == AVSEEK_SIZE) return plat_tam(fu->f);
+    donde &= ~AVSEEK_FORCE;
+    int64_t p = donde == SEEK_SET ? off : donde == SEEK_CUR ? fu->pos + off : donde == SEEK_END ? plat_tam(fu->f) + off : -1;
+    if (p < 0) return -1;
+    fu->pos = p;
+    return p;
+}
+
+struct Movie {
+    Fuente fuente;
+    SDL_Texture *destino;   // donde se dibuja cada cuadro: present() deja el destino en la pantalla
+    AVIOContext *io;
+    SDL_Renderer *ren;
+    void (*present)(void);
+    int index, skippable, fast, max_frames;
+    const char *shot;
+    AVFormatContext *fc;
+    AVCodecContext *vc, *ac;
+    SwrContext *swr;
+    SDL_AudioStream *st;
+    SDL_Texture *tex;
+    AVPacket *pkt;
+    AVFrame *vf, *af;
+    int vs, as, eof, have, nframes;
+    double tb, pts;
+    uint64_t t0;
+};
+
+static void cerrar(Movie *m)
+{
+    if (m->st) SDL_DestroyAudioStream(m->st);
+    if (m->tex) SDL_DestroyTexture(m->tex);
+    swr_free(&m->swr);
+    avcodec_free_context(&m->vc);
+    avcodec_free_context(&m->ac);
+    av_frame_free(&m->vf);
+    av_frame_free(&m->af);
+    av_packet_free(&m->pkt);
+    avformat_close_input(&m->fc);
+    if (m->io) { av_freep(&m->io->buffer); avio_context_free(&m->io); }
+    plat_cerrar(m->fuente.f);
+    SDL_free(m);
+}
+
+Movie *movie_abrir(SDL_Renderer *ren, const char *datadir, int index, int skippable, void (*present)(void), int fast,
+                   int max_frames, const char *shot)
+{
+    if (index < 0 || index > 2) return NULL;
     char path[1200];
     char rel[64];
     snprintf(rel, sizeof rel, "movie/%s", names[index]);
     mods_archivo(datadir, rel, path, sizeof path);   // un mod puede traer otro video (mods.h)
-    AVFormatContext *fc = NULL;
-    if (avformat_open_input(&fc, path, NULL, NULL) < 0) {
+    Movie *m = SDL_calloc(1, sizeof *m);
+    if (!m) return NULL;
+    *m = (Movie){.ren = ren, .present = present, .index = index, .skippable = skippable, .fast = fast,
+                 .max_frames = max_frames, .shot = shot, .destino = SDL_GetRenderTarget(ren)};
+    m->fuente.f = plat_abrir(path);
+    uint8_t *iobuf = m->fuente.f ? av_malloc(1 << 16) : NULL;
+    if (iobuf) m->io = avio_alloc_context(iobuf, 1 << 16, 0, &m->fuente, io_leer, NULL, io_buscar);
+    else av_free(iobuf);
+    m->fc = m->io ? avformat_alloc_context() : NULL;
+    if (m->fc) m->fc->pb = m->io;
+    if (!m->fc || avformat_open_input(&m->fc, path, NULL, NULL) < 0) {   // con pb propio, path es solo el nombre
         fprintf(stderr, "no pude abrir %s\n", path);
-        return MOVIE_ERROR;
+        cerrar(m);
+        return NULL;
     }
-    int ret = MOVIE_ERROR;
-    AVCodecContext *vc = NULL, *ac = NULL;
-    SwrContext *swr = NULL;
-    SDL_AudioStream *st = NULL;
-    SDL_Texture *tex = NULL;
-    AVPacket *pkt = av_packet_alloc();
-    AVFrame *vf = av_frame_alloc(), *af = av_frame_alloc();
-    if (!pkt || !vf || !af || avformat_find_stream_info(fc, NULL) < 0) goto out;
-    int vs = av_find_best_stream(fc, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
-    int as = av_find_best_stream(fc, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
-    if (vs < 0 || open_dec(fc, vs, &vc)) { fprintf(stderr, "%s: sin video decodificable\n", path); goto out; }
-    if (as >= 0 && !open_dec(fc, as, &ac)) {
+    m->pkt = av_packet_alloc();
+    m->vf = av_frame_alloc();
+    m->af = av_frame_alloc();
+    if (!m->pkt || !m->vf || !m->af || avformat_find_stream_info(m->fc, NULL) < 0) { cerrar(m); return NULL; }
+    m->vs = av_find_best_stream(m->fc, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+    m->as = av_find_best_stream(m->fc, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    if (m->vs < 0 || open_dec(m->fc, m->vs, &m->vc)) {
+        fprintf(stderr, "%s: sin video decodificable\n", path);
+        cerrar(m);
+        return NULL;
+    }
+    if (m->as >= 0 && !open_dec(m->fc, m->as, &m->ac)) {
         AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-        if (swr_alloc_set_opts2(&swr, &stereo, AV_SAMPLE_FMT_FLT, RATE, &ac->ch_layout, ac->sample_fmt,
-                                ac->sample_rate, 0, NULL) < 0 || swr_init(swr) < 0)
-            swr_free(&swr);
+        if (swr_alloc_set_opts2(&m->swr, &stereo, AV_SAMPLE_FMT_FLT, RATE, &m->ac->ch_layout, m->ac->sample_fmt,
+                                m->ac->sample_rate, 0, NULL) < 0 || swr_init(m->swr) < 0)
+            swr_free(&m->swr);
         SDL_AudioDeviceID dev = snd_device();
-        if (swr && dev) {
+        if (m->swr && dev) {
             SDL_AudioSpec spec = {SDL_AUDIO_F32, 2, RATE};
-            st = SDL_CreateAudioStream(&spec, NULL);
-            if (st) {
-                SDL_SetAudioStreamGain(st, snd_bgm_volume());   // FUN_00403880: volumen de DAT_06981b98
-                SDL_BindAudioStream(dev, st);
+            m->st = SDL_CreateAudioStream(&spec, NULL);
+            if (m->st) {
+                SDL_SetAudioStreamGain(m->st, snd_bgm_volume());   // FUN_00403880: volumen de DAT_06981b98
+                SDL_BindAudioStream(dev, m->st);
             }
         }
     }
-    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_IYUV, SDL_TEXTUREACCESS_STREAMING, vc->width, vc->height);
-    if (!tex) { fprintf(stderr, "movie: %s\n", SDL_GetError()); goto out; }
+    m->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_IYUV, SDL_TEXTUREACCESS_STREAMING, m->vc->width, m->vc->height);
+    if (!m->tex) { fprintf(stderr, "movie: %s\n", SDL_GetError()); cerrar(m); return NULL; }
+    m->tb = av_q2d(m->fc->streams[m->vs]->time_base);
+    m->t0 = SDL_GetTicksNS();
+    return m;
+}
 
-    double tb = av_q2d(fc->streams[vs]->time_base);
-    uint64_t t0 = SDL_GetTicksNS();
-    int eof = 0, have = 0, nframes = 0;
-    double pts = 0;
-    ret = MOVIE_DONE;
-    for (;;) {
-        int k = poll_skip(skippable);
-        if (k == 2) { ret = MOVIE_QUIT; break; }
-        if (k == 1) { ret = MOVIE_SKIPPED; break; }
-        // Leer hasta tener el próximo cuadro de video; el audio se encola a medida que aparece.
-        while (!have) {
-            int r = avcodec_receive_frame(vc, vf);
-            if (r == 0) {
-                have = 1;
-                int64_t p = vf->best_effort_timestamp;
-                pts = p == AV_NOPTS_VALUE ? pts + 1.0 / 30 : p * tb;
-                break;
-            }
-            // vaciado el decodificador después del fin del archivo: no hay más cuadros
-            if (r == AVERROR_EOF || eof) break;
-            if (av_read_frame(fc, pkt) < 0) {
-                eof = 1;
-                avcodec_send_packet(vc, NULL);
-                if (ac) { avcodec_send_packet(ac, NULL); push_audio(ac, swr, af, st); }
-                continue;
-            }
-            if (pkt->stream_index == vs) avcodec_send_packet(vc, pkt);
-            else if (ac && pkt->stream_index == as && avcodec_send_packet(ac, pkt) >= 0) push_audio(ac, swr, af, st);
-            av_packet_unref(pkt);
+// Lo que hacía una vuelta del bucle de FUN_00403880, sin esperar: si todavía no es la hora del próximo
+// cuadro (o queda audio encolado al final), vuelve MOVIE_SIGUE sin dibujar.
+static int paso(Movie *m)
+{
+    int k = poll_skip(m->skippable);
+    if (k == 2) return MOVIE_QUIT;
+    if (k == 1) return MOVIE_SKIPPED;
+    // Leer hasta tener el próximo cuadro de video; el audio se encola a medida que aparece.
+    while (!m->have) {
+        int r = avcodec_receive_frame(m->vc, m->vf);
+        if (r == 0) {
+            m->have = 1;
+            int64_t p = m->vf->best_effort_timestamp;
+            m->pts = p == AV_NOPTS_VALUE ? m->pts + 1.0 / 30 : p * m->tb;
+            break;
         }
-        if (!have) {   // fin del video: esperar a que termine el audio encolado
-            if (fast || !st || SDL_GetAudioStreamQueued(st) <= 0) break;
-            SDL_Delay(5);
+        // vaciado el decodificador después del fin del archivo: no hay más cuadros
+        if (r == AVERROR_EOF || m->eof) break;
+        if (av_read_frame(m->fc, m->pkt) < 0) {
+            m->eof = 1;
+            avcodec_send_packet(m->vc, NULL);
+            if (m->ac) { avcodec_send_packet(m->ac, NULL); push_audio(m->ac, m->swr, m->af, m->st); }
             continue;
         }
-        double now = (SDL_GetTicksNS() - t0) / 1e9;
-        if (!fast && now < pts) { SDL_Delay(1); continue; }
-        if (vf->format == AV_PIX_FMT_YUV420P)
-            SDL_UpdateYUVTexture(tex, NULL, vf->data[0], vf->linesize[0], vf->data[1], vf->linesize[1], vf->data[2],
-                                 vf->linesize[2]);
-        av_frame_unref(vf);
-        have = 0;
-        nframes++;
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-        SDL_RenderClear(ren);
-        SDL_RenderTexture(ren, tex, NULL, NULL);
-        int last = max_frames > 0 && nframes >= max_frames;
-        if (last && shot) {
-            SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
-            if (sf) { SDL_SaveBMP(sf, shot); SDL_DestroySurface(sf); }
-        }
-        present();
-        if (last) break;
+        if (m->pkt->stream_index == m->vs) avcodec_send_packet(m->vc, m->pkt);
+        else if (m->ac && m->pkt->stream_index == m->as && avcodec_send_packet(m->ac, m->pkt) >= 0)
+            push_audio(m->ac, m->swr, m->af, m->st);
+        av_packet_unref(m->pkt);
     }
-    if (getenv("CCRT_DEBUG_AUDIO") || fast) fprintf(stderr, "video %s: %d cuadros\n", names[index], nframes);
-out:
-    if (st) SDL_DestroyAudioStream(st);
-    if (tex) SDL_DestroyTexture(tex);
-    swr_free(&swr);
-    avcodec_free_context(&vc);
-    avcodec_free_context(&ac);
-    av_frame_free(&vf);
-    av_frame_free(&af);
-    av_packet_free(&pkt);
-    avformat_close_input(&fc);
-    return ret;
+    if (!m->have)   // fin del video: esperar a que termine el audio encolado
+        return m->fast || !m->st || SDL_GetAudioStreamQueued(m->st) <= 0 ? MOVIE_DONE : MOVIE_SIGUE;
+    double now = (SDL_GetTicksNS() - m->t0) / 1e9;
+    if (!m->fast && now < m->pts) return MOVIE_SIGUE;
+    AVFrame *vf = m->vf;
+    if (vf->format != AV_PIX_FMT_YUV420P) {
+        if (!m->nframes) fprintf(stderr, "movie: formato de cuadro %d, se esperaba YUV420P\n", vf->format);
+    } else if (!SDL_UpdateYUVTexture(m->tex, NULL, vf->data[0], vf->linesize[0], vf->data[1], vf->linesize[1], vf->data[2],
+                                     vf->linesize[2]) && !m->nframes)
+        fprintf(stderr, "movie: %s\n", SDL_GetError());
+    av_frame_unref(vf);
+    m->have = 0;
+    m->nframes++;
+    // Antes se ponía el destino una sola vez: desde el segundo cuadro el video iba a la pantalla y
+    // present() lo tapaba con frame_tex viejo (en negro). Medido con CCRT_VENTANA_SHOT.
+    SDL_SetRenderTarget(m->ren, m->destino);
+    SDL_SetRenderDrawColor(m->ren, 0, 0, 0, 255);
+    SDL_RenderClear(m->ren);
+    SDL_RenderTexture(m->ren, m->tex, NULL, NULL);
+    int last = m->max_frames > 0 && m->nframes >= m->max_frames;
+    if (last && m->shot) {
+        SDL_Surface *sf = SDL_RenderReadPixels(m->ren, NULL);
+        if (sf) { SDL_SaveBMP(sf, m->shot); SDL_DestroySurface(sf); }
+    }
+    m->present();
+    return last ? MOVIE_DONE : MOVIE_SIGUE;
+}
+
+int movie_mostrados(const Movie *m) { return m->nframes; }
+
+int movie_cuadro(Movie *m)
+{
+    int r = paso(m);
+    if (r == MOVIE_SIGUE) return r;
+    if (getenv("CCRT_DEBUG_AUDIO") || m->fast)
+        fprintf(stderr, "video %s: %d cuadros%s\n", names[m->index], m->nframes,
+                r == MOVIE_SKIPPED ? " (cortado)" : r == MOVIE_QUIT ? " (salir)" : "");
+    cerrar(m);
+    return r;
 }

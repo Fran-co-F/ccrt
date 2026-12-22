@@ -1,112 +1,118 @@
-# AGENTS.md — cómo trabajar en ccrt
+# AGENTS.md — how to work on ccrt
 
-**English:** [AGENTS.en.md](AGENTS.en.md)
+Rules for agents and people. ccrt reimplements the CROSS†CHANNEL ～FINAL COMPLETE～ engine: C + SDL3 +
+libavcodec, running the original game's data (`sn.bin`, `data/*.cpk`, `font48.xtx`) without `cc.exe`.
+It must work natively on Wayland.
 
-Reglas para agentes y personas. ccrt reimplementa el motor de CROSS†CHANNEL ～FINAL COMPLETE～: C +
-SDL3 + libavcodec, ejecuta los datos del juego original (`sn.bin`, `data/*.cpk`, `font48.xtx`) sin
-`cc.exe`. Tiene que andar nativo en Wayland.
+## Rules
 
-## Reglas
-
-1. **No adivinar.** Todo comportamiento sale del decompilado o el desensamblado de `cc.exe`, o de una
-   medición contra el original corriendo. Si algo es una aproximación, se marca `provisorio` en un
-   comentario; si sale de una medición y no del código, `MEDIDO` con cómo se midió.
-2. **Citar la fuente**: cada comportamiento lleva la función o dirección del original
+1. **Don't guess.** Every behavior comes from the decompiled or disassembled `cc.exe`, or from a
+   measurement against the running original. If something is an approximation, mark it `provisorio`
+   (provisional) in a comment; if it comes from a measurement rather than the code, `MEDIDO` (measured)
+   with how it was measured.
+2. **Cite the source**: every behavior carries the function or address of the original it comes from
    (`FUN_00430a30`, `0x430a30.c:869`, `0x4c82c8`, `DAT_06981b24`).
-3. **Español** en comentarios, mensajes y commits, como el resto del código.
-4. `make` sin warnings.
-5. **Ningún archivo del juego en el repo** (imágenes, texto, audio, tablas copiadas): todo se lee de la
-   instalación del usuario al ejecutar. Tampoco texto del guion en commits, issues ni pruebas.
-6. Rutas de la máquina en `tools/local.sh` (ver `tools/local.sh.ejemplo`), nunca en archivos versionados.
-7. Antes de dar algo por terminado: regresión, cobertura y comparación con el original (abajo), y en el
-   informe los números de cada una.
-8. **Extras que el original no tiene** (filtros, texthooker...): en módulos aparte, con su configuración
-   en `ccrt.ini` (`src/conf.c`) y nunca en `savedata.bin`. Por defecto no cambian nada de lo que se
-   compara con el original, y en las pruebas sin ventana (`offscreen`) quedan apagados.
-9. Documentación en español y en inglés (`README.md`/`README.en.md`, `AGENTS.md`/`AGENTS.en.md`,
-   `docs/protocolo.md`/`docs/protocol.en.md`): si se cambia una, se cambia la otra.
+3. **Spanish** in comments, log messages and commits, like the rest of the code; what the player sees
+   (dialogs, notices, `ccrt -h`) and the documentation, in English.
+4. `make` without warnings.
+5. **No game files in the repo** (images, text, audio, copied tables): everything is read from the
+   user's installation at run time. No script text in commits, issues or tests either.
+6. Machine paths go in `tools/local.sh` (see `tools/local.sh.example`), never in tracked files.
+7. Before calling something done: regression, coverage and comparison with the original (below), with
+   the numbers of each in the report.
+8. **Extras the original doesn't have** (filters, texthooker...): in separate modules, with their
+   settings in `ccrt.ini` (`src/conf.c`) and never in `savedata.bin`. By default they change nothing that
+   is compared with the original, and in windowless tests (`offscreen`) they stay off.
+9. Documentation only in English (`README.md`, `AGENTS.md`, `docs/`), including user-facing text such as
+   `ccrt -h` and the browser page. A change in behavior updates its documentation in the same commit.
+10. **Portable**: no POSIX or Win32 outside `src/plat.c` and `src/red.c`; everything else through SDL
+    (`docs/platforms.md`). `make` without warnings with MinGW too.
 
-## Compilar y correr
+## Build and run
 
 ```sh
 make
-./ccrt.sh            # con CCRT_GAME (o tools/local.sh): arranca en el título
-./ccrt.sh -v         # además muestra el texto en la terminal
+./ccrt.sh            # with CCRT_GAME (or tools/local.sh): starts at the title
+./ccrt.sh -v         # also prints the text in the terminal
 ```
 
-## Pruebas sin ventana
+## Windowless tests
 
 ```sh
-CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/algo SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
-  ./ccrt -a -v -f 2000 -o /tmp/capturas 5 "$CCRT_GAME"
+CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/something SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
+  ./ccrt -a -v -f 2000 -o /tmp/screenshots 5 "$CCRT_GAME"
 ```
 
-- `-a` juega solo, `-f N` corta en N cuadros (con `-f` no aparece la confirmación al salir), `-o dir n`
-  guarda n capturas, `-s escena -e entrada` arranca en una escena, `-t` fuerza el título, `-M cuadro`
-  abre el menú de sistema, `-K cuadro` activa el salto con Z, `-Q`/`-L` guardado y carga rápidos.
-- `CCRT_SAVE_DIR` (carpeta de `savedata.bin`) y `CCRT_NO_IMPORT=1` en toda prueba: nunca tocar las
-  partidas reales en `~/.local/share/ccrt/ccrt/`.
-- Otras: `CCRT_NODRAW`, `CCRT_NOSOUND`, `CCRT_NOPACE`/`CCRT_PACE`, `CCRT_STATE_DUMP` (estado por página),
-  `CCRT_AUDIO` (graba lo que suena), `CCRT_CHOICE_LOG` (elige la opción menos elegida), `CCRT_RUTA`
-  (partida completa con salto, como `tools/comparar/og_ruta.py`), `CCRT_SALTO=cuadro:modo`,
-  `CCRT_MOVIE_FRAMES`, `CCRT_FECHA` (fecha fija para que el estado sea reproducible).
-- Extras: `CCRT_CONF` (otro `ccrt.ini`), `CCRT_FILTRO`, `CCRT_RENDERER`, `CCRT_SHADERS`,
-  `CCRT_TEXTHOOKER=puerto`, `CCRT_MODS=carpeta` (solo esos mods; en pruebas, una carpeta vacía o la de
-  prueba) y `CCRT_MODS_LOG=1`; para ver el resultado del filtro, `CCRT_VENTANA=2560x1440` con
-  `CCRT_VENTANA_SHOT=archivo.bmp CCRT_VENTANA_CUADRO=n` dentro de `gamescope --backend headless`
-  (con `SDL_VIDEODRIVER=x11` y sin `WAYLAND_DISPLAY`, para que no se abra en el escritorio).
-- Corridas pesadas de a una.
+- `-a` plays by itself, `-f N` stops after N frames (with `-f` there is no exit confirmation), `-o dir n`
+  saves n screenshots, `-s scene -e entry` starts at a scene, `-t` forces the title, `-M frame` opens the
+  system menu, `-K frame` turns on Z skip, `-Q`/`-L` quick save and load.
+- `CCRT_SAVE_DIR` (folder of `savedata.bin`) and `CCRT_NO_IMPORT=1` in every test: never touch the real
+  saves in `~/.local/share/ccrt/ccrt/`.
+- Every command-line option: [docs/options.md](docs/options.md) and `ccrt -h`.
+- Others: `CCRT_NODRAW`, `CCRT_NOSOUND`, `CCRT_NOPACE`/`CCRT_PACE`, `CCRT_STATE_DUMP` (state per page),
+  `CCRT_AUDIO` (records what plays), `CCRT_CHOICE_LOG` (picks the least chosen option), `CCRT_RUTA`
+  (full playthrough with skip, like `tools/comparar/og_ruta.py`), `CCRT_SALTO=frame:mode`,
+  `CCRT_MOVIE_FRAMES`, `CCRT_FECHA` (fixed date so the state is reproducible).
+- Extras: `CCRT_CONF` (another `ccrt.ini`), `CCRT_FILTRO`, `CCRT_RENDERER`, `CCRT_SHADERS`,
+  `CCRT_TEXTHOOKER=port`, `CCRT_MODS=folder` (only those mods; in tests, an empty folder or the test
+  one), `CCRT_MODS_LOG=1`, `CCRT_SEMILLA=n` (random seed) and `CCRT_MANDO=1` (test runs with `-a`/`-f` don't
+  open gamepads: the user's would inject input), `CCRT_FPS=1` (iterations per second and state); to see the filter's output, `CCRT_VENTANA=2560x1440` with
+  `CCRT_VENTANA_SHOT=file.bmp CCRT_VENTANA_CUADRO=n` inside `gamescope --backend headless` (with
+  `SDL_VIDEODRIVER=x11` and no `WAYLAND_DISPLAY`, so it doesn't open on the desktop).
+- Heavy runs one at a time.
 
-## Validación
+## Validation
 
-| Herramienta | Para qué |
+| Tool | Purpose |
 |---|---|
-| `tools/regresion.sh REF NUEVO SALIDA` | 25 casos fijos entre dos binarios (capturas, estado, texto). Para refactorizar: tiene que dar idéntico |
-| `tools/cobertura.sh SALIDA [N]` | N partidas encadenadas; qué instrucciones del guion se ejecutaron (necesita `CC_TOOLS`) |
-| `tools/comparar/comparar.sh SALIDA [páginas]` | estado del original contra ccrt, página por página, desde una partida nueva |
-| `tools/comparar/og_ruta.py` | una partida completa en el original siguiendo las elecciones de una corrida de ccrt (`CCRT_RUTA`) |
-| `tools/comparar/comparar_imagen.py`, `comparar_sonido.py` | capturas y audio grabado (`og_estado.py --capturas --audio`) |
+| `tools/regresion.sh REF NEW OUTPUT` | 25 fixed cases between two binaries (screenshots, state, text). For refactoring: must be identical |
+| `tools/cobertura.sh OUTPUT [N]` | N chained playthroughs; which script instructions were executed (needs `CC_TOOLS`) |
+| `tools/comparar/comparar.sh OUTPUT [pages]` | the original's state against ccrt, page by page, from a new game |
+| `tools/comparar/og_ruta.py` | a full playthrough in the original following the choices of a ccrt run (`CCRT_RUTA`) |
+| `tools/comparar/comparar_imagen.py`, `comparar_sonido.py` | screenshots and recorded audio (`og_estado.py --capturas --audio`) |
 
-El original corre sin ventana con `tools/comparar/og.py`: gamescope headless + GE-Proton en un prefijo
-de Wine clonado (`CCRT_OG_DIR`), con el audio a un sink nulo propio (nunca a los parlantes). Lee la
-memoria del proceso y manda entrada sintética. Usa su propio `savedata.bin`, nunca el del usuario.
+The original runs without a window through `tools/comparar/og.py`: headless gamescope + GE-Proton in a
+cloned Wine prefix (`CCRT_OG_DIR`), with its audio going to its own null sink (never to the speakers). It
+reads the process memory and sends synthetic input. It uses its own `savedata.bin`, never the user's.
 
-Diferencias ya explicadas, que los comparadores ignoran: `$a9` (bucle con espera asíncrona del original)
-y el fundido de un efecto de sonido que da 1 de diferencia por la misma causa.
+Already explained differences, which the comparators ignore: `$a9` (a loop with an asynchronous wait in
+the original) and a sound effect fade that is off by 1 for the same reason.
 
-## Estructura
+## Layout
 
-| Archivo | Qué hace |
+| File | What it does |
 |---|---|
-| `src/vm.c/.h` | intérprete de `sn.bin`: opcodes, capas, texto, elecciones, sonido del guion, punto de guardado, carga por reejecución, salto rápido |
-| `src/juego.c` | un cuadro de juego: entrada, modos auto/salto, menú de sistema, fundidos de estado |
-| `src/main.c` | bucle principal, título, carga y partida nueva |
-| `src/render.c`, `src/fx.c`, `src/trans.c` | escena (transformación 3D de capas), partículas del op 34, transiciones |
-| `src/save.c/.h` | `savedata.bin` con el formato exacto del original (offsets en `save.h`) |
-| `src/title.c`, `sysmenu.c`, `saveload.c`, `option.c`, `backlog.c`, `help.c`, `album.c`, `music.c`, `extrastory.c` | pantallas |
-| `src/entrada.c` | teclado, ratón y mando (máscaras como el original) |
-| `src/snd.c`, `src/movie.c` | sonido (HCA vía libavcodec) y videos |
-| `src/ui.c`, `font.c`, `img.c`, `arc.c`, `exe.c` | texturas de sistema, fuente, imágenes xtx, CPK/LZSS, tablas leídas de `cc.exe` |
-| `src/pruebas.c` | todo lo que es solo para pruebas (capturas, volcados, rutas) |
-| `src/escala.c`, `shaders/` | extra: filtro de escalado final (lineal, cercano, bicúbico, shaders de mpv como Anime4K) con el renderer `gpu` de SDL |
-| `src/texthooker.c` | extra: cada línea a un WebSocket local (texto plano para Yomitan / texthooker-ui; JSON con voz y captura para yomiocr, ver `docs/protocolo.md`) y al portapapeles |
-| `src/conf.c` | extra: `ccrt.ini` con las opciones que no están en el original |
-| `src/mods.c` | extra: archivos sueltos que reemplazan a los del juego (`cpk_read`, `sn.bin`, fuente, videos; PNG en `img.c`, cualquier audio en `snd.c`), ver `docs/mods.md` |
+| `src/vm.c/.h` | `sn.bin` interpreter: opcodes, layers, text, choices, script sound, save point, load by re-execution, fast skip |
+| `src/juego.c` | one game frame: input, auto/skip modes, system menu, state fades |
+| `src/main.c` | main loop, title, load and new game |
+| `src/render.c`, `src/fx.c`, `src/trans.c` | scene (3D layer transform), op 34 particles, transitions |
+| `src/save.c/.h` | `savedata.bin` in the original's exact format (offsets in `save.h`) |
+| `src/title.c`, `sysmenu.c`, `saveload.c`, `option.c`, `backlog.c`, `help.c`, `album.c`, `music.c`, `extrastory.c` | screens |
+| `src/entrada.c` | keyboard, mouse and gamepad (masks like the original) |
+| `src/snd.c`, `src/movie.c` | sound (HCA through libavcodec) and videos |
+| `src/ui.c`, `font.c`, `img.c`, `arc.c`, `exe.c` | system textures, font, xtx images, CPK/LZSS, tables read from `cc.exe` |
+| `src/pruebas.c` | everything that is only for tests (screenshots, dumps, routes) |
+| `src/escala.c`, `shaders/` | extra: final scaling filter (linear, nearest, bicubic, mpv shaders such as Anime4K) with SDL's `gpu` renderer |
+| `src/texthooker.c` | extra: each line to a local WebSocket (plain text for Yomitan / texthooker-ui; JSON with voice and screenshot for yomiocr, see `docs/protocol.md`) and to the clipboard |
+| `src/conf.c` | extra: `ccrt.ini` with the options the original doesn't have |
+| `src/plat.c`, `src/red.c`, `src/cp932.c` | the only system-dependent code: folders and time, sockets (POSIX/Winsock/browser), Shift-JIS without iconv. See `docs/platforms.md` |
+| `src/azar.c` | the MSVC CRT `rand()` (0x4899c5) for everything random; never libc `rand()`. Fixed seed with `-a`/`-f` or `CCRT_SEMILLA` |
+| `src/mods.c` | extra: loose files that replace the game's own (`cpk_read`, `sn.bin`, font, videos; PNG in `img.c`, any audio in `snd.c`), see `docs/mods.md` |
 
-## Datos clave del original
+## Key facts about the original
 
-- 60 cuadros de lógica por segundo; el original no limita los cuadros de dibujo.
-- Tres tablas de opcodes: juego `0x4c7bc0`, salto `0x4c7e08`, carga `0x4c8078`. En la carga y el salto
-  muchas instrucciones usan la función de carga, que no cede el cuadro ni espera.
-- `savedata.bin`: 0x2e074 bytes, 100 ranuras rápidas (+0x2144) y 100 normales (+0x180dc) de 900 bytes.
-  Cargar = reejecutar el guion desde el principio hasta el contador de instrucciones de la ranura
-  (`FUN_0042f6d0`). Los últimos 8 bytes son `0x0fff0000` y `~(tiempo_jugado * 0xb81d)`.
-- La configuración de fábrica es la de la tabla de OPTION (`0x4c8798`, +0x20), medida en un savedata
-  nuevo del original.
-- D3D9: medio píxel de desplazamiento en todos los quads (`D3D_OFS`).
+- 60 logic frames per second; the original doesn't limit drawn frames.
+- Three opcode tables: game `0x4c7bc0`, skip `0x4c7e08`, load `0x4c8078`. When loading and skipping,
+  many instructions use the load function, which neither yields the frame nor waits.
+- `savedata.bin`: 0x2e074 bytes, 100 quick slots (+0x2144) and 100 normal slots (+0x180dc) of 900 bytes.
+  Loading = re-running the script from the start up to the slot's instruction counter
+  (`FUN_0042f6d0`). The last 8 bytes are `0x0fff0000` and `~(play_time * 0xb81d)`.
+- The factory settings are those of the OPTION table (`0x4c8798`, +0x20), measured on a fresh savedata of
+  the original.
+- D3D9: half-pixel offset on every quad (`D3D_OFS`).
 
-## Material de ingeniería inversa
+## Reverse engineering material
 
-No está en este repo (`CC_TOOLS`): decompilado (`work/decomp/functions/0xADDR.c`), desensamblado
-(`work/cc.asm`), tablas de opcodes (`work/tabla0/1/2.txt`), guion descomprimido (`sn.dec`) y
-desensamblador (`desensamblar.py`).
+Not in this repo (`CC_TOOLS`): decompiled code (`work/decomp/functions/0xADDR.c`), disassembly
+(`work/cc.asm`), opcode tables (`work/tabla0/1/2.txt`), decompressed script (`sn.dec`) and disassembler
+(`desensamblar.py`).

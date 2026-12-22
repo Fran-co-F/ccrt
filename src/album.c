@@ -1,3 +1,4 @@
+#include "azar.h"
 #include "album.h"
 #include "exe.h"
 #include "img.h"
@@ -125,7 +126,7 @@ int album_open(Album *a, SDL_Renderer *ren, Cpk *bg_cpk, const uint8_t *sd)
     a->bg_cpk = bg_cpk;
     if (sheet_load(&a->sh, 6)) return -1;
     if (sheet_load_sub(&a->thumbs, 6, 0)) { sheet_free(&a->sh); return -1; }
-    a->bgm_idx = rand() % 27;
+    a->bgm_idx = azar() % 27;
     cycle_bgm(a, sd, 1);
     snd_bgm_play(track_bgm_id(a->bgm_idx));   // FUN_00404df0: música al azar de las desbloqueadas
     a->focus = 1;

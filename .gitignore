@@ -3,3 +3,5 @@ ccrt
 __pycache__/
 tools/local.sh
 AGENTS.local.md
+third_party/
+dist/

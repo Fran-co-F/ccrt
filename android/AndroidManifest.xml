@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ccrt para Android: la actividad es la de SDL (org.libsdl.app.SDLActivity, del .aar oficial), que
+     carga libSDL3.so y libmain.so (ccrt) y llama a SDL_main. Ver docs/platforms.md. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.fran_co_f.ccrt"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <uses-feature android:glEsVersion="0x00020000" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <!-- el texthooker escucha en 127.0.0.1:6677 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- la carpeta compartida ccrt/ (juego y partidas, para USB y Syncthing; plat_pedir_archivos):
+         Android 11+ con «acceso a todos los archivos», antes con el permiso de almacenamiento -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <application
+        android:label="CROSS†CHANNEL (ccrt)"
+        android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
+        android:extractNativeLibs="true"
+        android:hardwareAccelerated="true">
+        <activity
+            android:name="org.libsdl.app.SDLActivity"
+            android:exported="true"
+            android:label="CROSS†CHANNEL (ccrt)"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:screenOrientation="sensorLandscape"
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

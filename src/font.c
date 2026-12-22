@@ -1,11 +1,11 @@
 #include "font.h"
 
-#include <iconv.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "arc.h"
+#include "cp932.h"
 
 static uint8_t *lin;          // 16 bits por píxel, ya des-tileado (big-endian por píxel)
 static int fw, fh;
@@ -45,16 +45,9 @@ int font_load(const char *path)
 
 static int to_sjis(uint32_t cp)
 {
-    static iconv_t cd = (iconv_t)-1;
-    if (cd == (iconv_t)-1) cd = iconv_open("CP932", "UTF-32LE");
     if (cp >= 0x21 && cp <= 0x7e) cp += 0xfee0;   // ASCII -> ancho completo
     else if (cp == ' ') cp = 0x3000;
-    uint8_t in[4] = {cp, cp >> 8, cp >> 16, cp >> 24}, out[4];
-    char *ib = (char *)in, *ob = (char *)out;
-    size_t il = 4, ol = sizeof out;
-    iconv(cd, NULL, NULL, NULL, NULL);
-    if (iconv(cd, &ib, &il, &ob, &ol) == (size_t)-1 || sizeof out - ol != 2) return -1;
-    return out[0] << 8 | out[1];
+    return cp932_desde_unicode(cp);   // solo los de dos bytes (cp932.c)
 }
 
 static float cell_nib(int cx, int cy, int lx, int ly, int plane)

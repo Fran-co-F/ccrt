@@ -1,9 +1,11 @@
 #include "conf.h"
+#include "plat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
+
+#include <SDL3/SDL.h>
 
 #define CONF_MAX 32
 
@@ -15,10 +17,7 @@ static void armar_ruta(void)
 {
     const char *e = getenv("CCRT_CONF");
     if (e && *e) { snprintf(ruta, sizeof ruta, "%s", e); return; }
-    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-    if (x && *x) snprintf(ruta, sizeof ruta, "%s/ccrt/ccrt.ini", x);
-    else if (h && *h) snprintf(ruta, sizeof ruta, "%s/.config/ccrt/ccrt.ini", h);
-    else snprintf(ruta, sizeof ruta, "ccrt.ini");
+    snprintf(ruta, sizeof ruta, "%.1000sccrt.ini", plat_dir_config());   // ~/.config/ccrt/ en Linux
 }
 
 void conf_load(void)
@@ -53,13 +52,13 @@ int conf_get_int(const char *key, int def)
     return v && *v ? atoi(v) : def;
 }
 
-// Crea los directorios que faltan de la ruta del archivo
+// Crea los directorios que faltan de la ruta del archivo (con CCRT_CONF puede ser cualquiera)
 static void crear_dirs(void)
 {
     char d[1024];
     snprintf(d, sizeof d, "%s", ruta);
-    for (char *p = d + 1; *p; p++)
-        if (*p == '/') { *p = 0; mkdir(d, 0755); *p = '/'; }
+    char *b = strrchr(d, '/');
+    if (b && b != d) { *b = 0; SDL_CreateDirectory(d); }
 }
 
 void conf_set(const char *key, const char *val)
@@ -78,4 +77,5 @@ void conf_set(const char *key, const char *val)
     fprintf(f, "# opciones de ccrt que no están en el juego original\n");
     for (int j = 0; j < n_ent; j++) fprintf(f, "%s=%s\n", ent[j].k, ent[j].v);
     fclose(f);
+    plat_persistir();
 }
