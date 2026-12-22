@@ -1,0 +1,5 @@
+build/
+ccrt
+__pycache__/
+tools/local.sh
+AGENTS.local.md
