@@ -355,6 +355,18 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
 
     mods_archivo(data, "font48.xtx", path, sizeof path);
     if (font_load(path)) fprintf(stderr, "no pude cargar %s\n", path);
+    {   // mods: caracteres fuera de Shift-JIS (gaiji.txt de tools/ccscript.py) y la fuente para dibujarlos
+        char gj[1200], tt[1200];
+        mods_archivo(data, "gaiji.txt", gj, sizeof gj);
+        const char *fuente = NULL;
+        static const char *const nombres[] = {"font.ttf", "font.otf", "font.ttc"};
+        for (int i = 0; i < 3 && !fuente; i++) {
+            mods_archivo(data, nombres[i], tt, sizeof tt);
+            if (plat_existe(tt)) fuente = tt;
+        }
+        int ng = font_gaiji_load(gj, fuente);
+        if (ng) fprintf(stderr, "gaiji: %d caracteres%s\n", ng, fuente ? "" : " (sin font.ttf: no se dibujan)");
+    }
     snprintf(path, sizeof path, "%s/cc.exe", game);
     if (exe_open(path)) fprintf(stderr, "no pude leer %s (nombres de escenas y música)\n", path);
     ui_init(ren, data);

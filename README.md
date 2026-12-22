@@ -120,7 +120,9 @@ finds the line in its BACKLOG and keeps a screenshot of each of the last pages
 
 **Mods.** Loose files in `<game>/mods/<mod>/` (or `~/.local/share/ccrt/ccrt/mods/<mod>/`) replace the
 game's own without touching them: `bg/123.png`, `vo/11704.ogg`, `sn.bin`, `movie/ED.wmv`... Images as PNG,
-sound in any FFmpeg format. `CCRT_MODS_LOG=1` shows the number of each file in use. See
+sound in any FFmpeg format. `CCRT_MODS_LOG=1` shows the number of each file in use. For translations,
+`tools/ccscript.py` disassembles the script into editable UTF-8 text and assembles it back; characters
+outside Shift-JIS are drawn with a font shipped in the mod. Mods work in the browser too. See
 [docs/mods.md](docs/mods.md).
 
 ## Validation

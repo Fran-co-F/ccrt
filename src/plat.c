@@ -411,6 +411,69 @@ size_t plat_leer(PlatArchivo *a, int64_t pos, void *buf, size_t n)
     return fread(buf, 1, n, a->f);
 }
 
+int plat_existe(const char *ruta)
+{
+#ifdef __EMSCRIPTEN__
+    if (web_tam(ruta) >= 0) return 1;
+#endif
+    SDL_PathInfo pi;
+    return SDL_GetPathInfo(ruta, &pi) && pi.type == SDL_PATHTYPE_FILE;
+}
+
+#ifdef __EMSCRIPTEN__
+// Las claves de Module.ccrtArchivos que empiezan con dir/, sin ese prefijo, separadas por \n
+EM_JS(char *, web_listar, (const char *dir), {
+    let p = UTF8ToString(dir);
+    while (p.endsWith("/")) p = p.slice(0, -1);
+    p += "/";
+    const l = [];
+    if (Module.ccrtArchivos) for (const k of Module.ccrtArchivos.keys()) if (k.startsWith(p)) l.push(k.slice(p.length));
+    if (!l.length) return 0;
+    const s = l.join(String.fromCharCode(10));
+    const n = lengthBytesUTF8(s) + 1, b = _malloc(n);
+    stringToUTF8(s, b, n);
+    return b;
+});
+#endif
+
+char **plat_listar(const char *dir, int *n)
+{
+    *n = 0;
+#ifdef __EMSCRIPTEN__
+    char *s = web_listar(dir);
+    if (s) {
+        int k = 1;
+        for (char *p = s; *p; p++) k += *p == '\n';
+        size_t largo = strlen(s) + 1;
+        // un solo bloque como SDL_GlobDirectory: punteros y después el texto
+        char **v = SDL_malloc((size_t)(k + 1) * sizeof *v + largo);
+        if (!v) { free(s); return NULL; }
+        char *t = (char *)(v + k + 1);
+        memcpy(t, s, largo);
+        free(s);
+        int i = 0;
+        v[i++] = t;
+        for (; *t; t++) if (*t == '\n') { *t = 0; v[i++] = t + 1; }
+        v[i] = NULL;
+        *n = k;
+        return v;
+    }
+#endif
+    int m = 0;
+    char **todo = SDL_GlobDirectory(dir, NULL, 0, &m);   // recursivo, con las carpetas
+    if (!todo) return NULL;
+    int k = 0;
+    for (int i = 0; i < m; i++) {
+        char r[1600];
+        snprintf(r, sizeof r, "%s/%s", dir, todo[i]);
+        SDL_PathInfo pi;
+        if (SDL_GetPathInfo(r, &pi) && pi.type == SDL_PATHTYPE_FILE) todo[k++] = todo[i];
+    }
+    todo[k] = NULL;
+    *n = k;
+    return todo;
+}
+
 void plat_cerrar(PlatArchivo *a)
 {
     if (!a) return;

@@ -12,7 +12,12 @@ typedef struct PlatArchivo PlatArchivo;
 PlatArchivo *plat_abrir(const char *ruta);   // NULL si no existe
 int64_t plat_tam(const PlatArchivo *f);
 size_t plat_leer(PlatArchivo *f, int64_t pos, void *buf, size_t n);   // bytes leídos
-void plat_cerrar(PlatArchivo *f);
+void plat_cerrar(PlatArchivo *a);
+// ¿Existe ese archivo? (en el navegador, también los de la carpeta elegida)
+int plat_existe(const char *ruta);
+// Los archivos debajo de dir, con rutas relativas a dir y «/», recursivo y sin las carpetas. En el
+// navegador, los de Module.ccrtArchivos con ese prefijo, si los hay. Liberar con SDL_free. NULL si nada.
+char **plat_listar(const char *dir, int *n);
 
 // Carpeta de configuración (con «/» al final): $XDG_CONFIG_HOME/ccrt/ o ~/.config/ccrt/ en Linux; la de
 // datos de SDL (SDL_GetPrefPath) en los demás. Se crea si falta.

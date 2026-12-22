@@ -29,12 +29,6 @@ static void minusculas(char *s)
     }
 }
 
-static int es_carpeta(const char *ruta)
-{
-    SDL_PathInfo pi;
-    return SDL_GetPathInfo(ruta, &pi) && pi.type == SDL_PATHTYPE_DIRECTORY;
-}
-
 // Si dos mods traen el mismo archivo, el último pisa al anterior
 static void agregar(const char *rel, const char *ruta, const char *datadir)
 {
@@ -49,7 +43,7 @@ static void agregar(const char *rel, const char *ruta, const char *datadir)
         char cpk[32], p[1200];
         snprintf(cpk, sizeof cpk, "%.*s", (int)(barra - e.rel), e.rel);
         snprintf(p, sizeof p, "%s/%s.cpk", datadir, cpk);
-        if ((*fin == 0 || *fin == '.') && id >= 0 && id < 1000000 && SDL_GetPathInfo(p, NULL)) {
+        if ((*fin == 0 || *fin == '.') && id >= 0 && id < 1000000 && plat_existe(p)) {
             snprintf(e.cpk, sizeof e.cpk, "%s", cpk);
             e.id = (int)id;
         }
@@ -70,29 +64,35 @@ static void agregar(const char *rel, const char *ruta, const char *datadir)
 
 static int por_nombre(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
+// Todos los archivos de raiz/<mod>/..., en orden alfabético: así cada mod queda junto y en orden
+// (plat_listar también sirve en el navegador, donde no hay carpetas)
 static int cargar_raiz(const char *raiz, const char *datadir)
 {
-    if (!es_carpeta(raiz)) return 0;
     int n = 0, usados = 0;
-    char **mods = SDL_GlobDirectory(raiz, "*", 0, &n);
-    if (!mods) return 0;
-    qsort(mods, (size_t)n, sizeof *mods, por_nombre);
-    for (int i = 0; i < n; i++) {
-        char dir[1200];
-        snprintf(dir, sizeof dir, "%s/%s", raiz, mods[i]);
-        if (mods[i][0] == '-' || mods[i][0] == '.' || !es_carpeta(dir)) continue;
-        int m = 0, cuantos = 0;
-        char **arch = SDL_GlobDirectory(dir, NULL, 0, &m);   // recursivo, rutas relativas a dir
-        for (int k = 0; arch && k < m; k++) {
-            char ruta[1600];
-            snprintf(ruta, sizeof ruta, "%s/%s", dir, arch[k]);
-            if (!es_carpeta(ruta) && strlen(arch[k]) < 250) { agregar(arch[k], ruta, datadir); cuantos++; }
+    char **arch = plat_listar(raiz, &n);
+    if (!arch) return 0;
+    for (int i = 0; i < n; i++)
+        for (char *c = arch[i]; *c; c++) if (*c == '\\') *c = '/';
+    qsort(arch, (size_t)n, sizeof *arch, por_nombre);
+    char actual[256] = "";
+    int cuantos = 0;
+    for (int i = 0; i <= n; i++) {
+        const char *barra = i < n ? strchr(arch[i], '/') : NULL;
+        int largo = barra ? (int)(barra - arch[i]) : 0;
+        if (i == n || !barra || (int)strlen(actual) != largo || strncmp(actual, arch[i], (size_t)largo)) {
+            if (cuantos) { fprintf(stderr, "mods: %s (%d archivos)\n", actual, cuantos); usados++; }
+            cuantos = 0;
+            actual[0] = 0;
+            if (i == n || !barra || largo >= (int)sizeof actual) continue;   // archivos sueltos en raiz: no son un mod
+            snprintf(actual, sizeof actual, "%.*s", largo, arch[i]);
         }
-        SDL_free(arch);
-        fprintf(stderr, "mods: %s (%d archivos)\n", mods[i], cuantos);
-        usados++;
+        if (actual[0] == '-' || actual[0] == '.' || strlen(barra + 1) >= 250) continue;
+        char ruta[1600];
+        snprintf(ruta, sizeof ruta, "%s/%s", raiz, arch[i]);
+        agregar(barra + 1, ruta, datadir);
+        cuantos++;
     }
-    SDL_free(mods);
+    SDL_free(arch);
     return usados;
 }
 
