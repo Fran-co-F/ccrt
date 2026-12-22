@@ -29,6 +29,7 @@ enum {
     SD_AUTOSAVE = 0x88,       // DAT_06981aec: bit 0 al empezar escena (op 3b), bit 1 en las elecciones
     SD_SCENE_NAME = 0x98,     // DAT_0681a804: mostrar el nombre de la escena (op 7b)
     SD_SL_DISP = 0xa4,        // DAT_067cfbdc: vista de lista Save/Load (0 fecha, 1 escena, 2 texto)
+    SD_SCREEN = 0xc0,         // [0x30] DAT_06984ca0: modo de pantalla (0 ventana, 1 pantalla completa)
     SD_SL_CONFIRM = 0xc4,     // DAT_067d6214: pedir confirmación en Save/Load (1 = sí)
     SD_JUMP_CONFIRM = 0xc8,   // DAT_067d5e8c: pedir confirmación al saltar desde el backlog (1 = sí)
     SD_EXIT_CONFIRM = 0xcc,   // [0x33] DAT_067d53fc: pedir confirmación al salir (1 = sí, FUN_00415780)

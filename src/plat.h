@@ -15,6 +15,8 @@ size_t plat_leer(PlatArchivo *f, int64_t pos, void *buf, size_t n);   // bytes l
 void plat_cerrar(PlatArchivo *a);
 // ¿Existe ese archivo? (en el navegador, también los de la carpeta elegida)
 int plat_existe(const char *ruta);
+// Navegador: tamaño (píxeles CSS) que la página le da al canvas; 0 en las demás plataformas
+int plat_lienzo(int *w, int *h);
 // Los archivos debajo de dir, con rutas relativas a dir y «/», recursivo y sin las carpetas. En el
 // navegador, los de Module.ccrtArchivos con ese prefijo, si los hay. Liberar con SDL_free. NULL si nada.
 char **plat_listar(const char *dir, int *n);

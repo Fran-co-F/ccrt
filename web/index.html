@@ -14,8 +14,11 @@
   #juego { position: relative; height: 100%; display: flex; flex-direction: column; background: #000; }
   #juego[hidden] { display: none; }
   #lienzo { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-  #canvas { display: block; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - var(--barra)) * 16 / 9)); }
-  #juego:fullscreen #canvas { width: min(100vw, calc(100vh * 16 / 9)); }
+  /* !important: con la pantalla escalada (devicePixelRatio != 1) SDL le pone al canvas un tamaño fijo en
+     el atributo style (1280x720 / dpr), que si no le gana a esta regla */
+  #canvas { display: block; aspect-ratio: 16 / 9; height: auto !important;
+            width: min(100%, calc((100vh - var(--barra)) * 16 / 9)) !important; }
+  #juego:fullscreen #canvas { width: min(100vw, calc(100vh * 16 / 9)) !important; }
 
   /* Fuera de pantalla completa: la línea actual abajo, para Yomitan */
   #barra { height: var(--barra); display: flex; align-items: center; gap: .6em; padding: 0 .8em;

@@ -35,6 +35,13 @@ const char *plat_dir_datos(void)
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_persistir, (void), { if (Module.ccrtPersistir) Module.ccrtPersistir(); });
 EM_JS(void, web_texto, (const char *t), { if (Module.ccrtTexto) Module.ccrtTexto(UTF8ToString(t)); });
+// Tamaño en píxeles CSS que la página le da al canvas (web/index.html), empaquetado como ancho << 16 | alto
+EM_JS(int, web_lienzo, (void), {
+    var c = Module.canvas;
+    if (!c) return 0;
+    var r = c.getBoundingClientRect();
+    return Math.round(r.width) * 65536 + Math.round(r.height);
+});
 #endif
 
 void plat_persistir(void)
@@ -482,4 +489,18 @@ void plat_cerrar(PlatArchivo *a)
     SDL_free(a->web);
 #endif
     free(a);
+}
+
+int plat_lienzo(int *w, int *h)
+{
+#ifdef __EMSCRIPTEN__
+    int v = web_lienzo();
+    *w = v >> 16;
+    *h = v & 0xffff;
+    return *w > 0 && *h > 0;
+#else
+    (void)w;
+    (void)h;
+    return 0;
+#endif
 }

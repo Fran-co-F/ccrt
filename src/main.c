@@ -480,6 +480,16 @@ SDL_AppResult SDL_AppIterate(void *estado)
     App *a = &app;
     Pruebas *p = a->pr;
     Vm *vm = &a->vm;
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    // El canvas toma el tamaño que le da la página (CSS). SDL solo lo sigue si al crear la ventana vio un
+    // tamaño puesto por CSS; con la pantalla escalada (devicePixelRatio != 1) no lo ve y lo deja fijo en
+    // 1280x720 / dpr. Pasándole el tamaño real, SDL pone el búfer en tamaño * dpr: nítido y sin estirar.
+    {
+        int lw, lh, ww, wh;
+        if (plat_lienzo(&lw, &lh) && SDL_GetWindowSize(a->win, &ww, &wh) && (lw != ww || lh != wh))
+            SDL_SetWindowSize(a->win, lw, lh);
+    }
+#endif
     // 60 por segundo aunque la pantalla vaya a 120 o 144; sin correr para alcanzar. Los videos no: deciden
     // cada cuadro por el reloj (movie_cuadro), así que con cada refresco de la pantalla cada cuadro sale en el
     // primero que corresponde (a 144 Hz, pautado a 60 salía cada 2 o 3 refrescos: tironeos)

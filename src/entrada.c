@@ -4,6 +4,7 @@
 #include "app.h"
 #include "escala.h"
 #include "render.h"
+#include "save.h"
 #include "snd.h"
 
 #define MAX_PADS 4
@@ -359,8 +360,40 @@ static int toque_evento(App *a, Entrada *in, UiInput *ui, SDL_Event *e, int in_g
     return 0;
 }
 
+// Modo de pantalla de OPTION (DAT_06984ca0). El original lo compara en cada cuadro con el estado real
+// (0x414710.c:270) y si no coincide cambia la ventana (FUN_00415610, que también lo actualiza cuando se
+// alterna de otra forma). Acá: si la opción cambió (menú, o la partida al arrancar), se pide el cambio a
+// SDL; si la ventana cambió por otro lado (F, el compositor), la opción la sigue. En Android la ventana
+// siempre es completa y en el navegador la pantalla completa necesita un gesto: ahí no se toca.
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+static int pantalla_pedida = -1;
+
+static void pantalla_sync(App *a)
+{
+    if (!a->sd || !a->win) return;
+    int quiere = sd_rd32(a->sd + SD_SCREEN) == 1;
+    if (quiere != pantalla_pedida) {
+        pantalla_pedida = quiere;
+        if (quiere != ((SDL_GetWindowFlags(a->win) & SDL_WINDOW_FULLSCREEN) != 0))
+            SDL_SetWindowFullscreen(a->win, quiere);
+    }
+}
+
+static void pantalla_cambio(App *a, int completa)
+{
+    pantalla_pedida = completa;
+    if (a->sd && (int)sd_rd32(a->sd + SD_SCREEN) != completa) {
+        sd_wr32(a->sd + SD_SCREEN, (uint32_t)completa);
+        a->vm.sd_dirty = 1;
+    }
+}
+#endif
+
 void entrada_leer(App *a, Entrada *in, int in_game)
 {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    pantalla_sync(a);
+#endif
     Vm *vm = &a->vm;
     UiInput *ui = &in->ui;
     int close_req = 0, close_esc = 0;
@@ -426,6 +459,10 @@ void entrada_leer(App *a, Entrada *in, int in_game)
             }
             break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE: a->mx = a->my = -1; break;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: pantalla_cambio(a, 1); break;
+        case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: pantalla_cambio(a, 0); break;
+#endif
         case SDL_EVENT_MOUSE_WHEEL:
             if (e.wheel.y > 0) ui->wheel += 1;
             else if (e.wheel.y < 0) ui->wheel -= 1;
