@@ -242,6 +242,11 @@ def main():
         if st.armar(solo, j)[0] != j.dec:
             mal("con una sola escena no da los mismos bytes")
 
+        # un sn.bin con su gaiji.txt se lee con las letras que son (las de BASE tienen «í», «é» y «¿»)
+        if not any("¿Quién?" in l for l in st.leer_lineas(os.path.join(g, "001.scene"))):
+            mal("no lee el gaiji.txt")
+        ejemplos(j, mal)
+
         # todas las órdenes, una vez, con valores distintos
         o, n = ["scene 1", "frames tabla:", "    0 loop", "vibration tabla2:", "    end"], 1
         for q in st.ORDENES:
@@ -357,6 +362,26 @@ def errores(t, juego, mal):
             mal("caso %d: %s en lugar de un error con archivo y línea" % (k, type(e).__name__))
         if os.path.exists(os.path.join(sal, "sn.bin")):
             mal("caso %d: escribió sn.bin" % k)
+
+
+def ejemplos(juego, mal):
+    """Los bloques sin lenguaje de docs/script.md son renglones de una escena, o de names.txt."""
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "script.md")
+    bloques = [b for q, b in re.findall(r"^```(\w*)\n(.*?)^```", "\n".join(st.leer_lineas(f)), re.S | re.M) if not q]
+    nombres = st.nombres_del_juego(juego)
+    nombres.voz = {}
+    st.leer_nombres(["var %s = number %d" % (q, 230 + i) for i, q in enumerate(("other", "loop_count"))], "names.txt", nombres, [])
+    for b in sorted(bloques, key=lambda b: not b.startswith("var ")):
+        if b.startswith("var "):
+            e = []
+            st.leer_nombres(b.split("\n"), "names.txt", nombres, e)
+        else:
+            q = st.Lector(nombres)
+            b = b if b.startswith("scene ") else "scene 352\n" + b
+            q.escena(int(b.split()[1]), b.split("\n"), "ejemplo")
+            e = q.errores
+        for x in e:
+            mal("docs/script.md: %s en «%s»" % (x, b.split("\n")[1]))
 
 
 def al_azar(t, juego, mal):

@@ -80,6 +80,10 @@ class Pos(int):
     """Un destino como posición de la lista de la escena."""
 
 
+class ConLetras(bytes):
+    """Un texto de un sn.bin que tiene al lado un gaiji.txt, con los caracteres de sus códigos."""
+
+
 class Txt(str):
     """Un texto como lo escribe ccscript (con %N y \\xHH)."""
 
@@ -541,7 +545,7 @@ def es_nombre(t):
 
 def de_bytes(b):
     """El texto de una cadena como va entre comillas: %N, el cambio de renglón del motor, es \\n."""
-    return cc.texto_a_fuente(b).replace("%N", "\\n")
+    return cc.texto_a_fuente(b, getattr(b, "letras", None)).replace("%N", "\\n")
 
 
 def labios_texto(v):
@@ -936,7 +940,7 @@ class Escritor:
             if isinstance(a, tuple):
                 return "$%02X" % a[1]
             if isinstance(a, bytes):
-                return '"%s"' % cc.texto_a_fuente(a)
+                return '"%s"' % fuente(a)
             return "@" + self.etiqueta(a) if isinstance(a, Pos) else t + str(a)
         if x.op == 0xFF:
             return ["raw ff"]
@@ -1582,7 +1586,7 @@ def opciones_de(lista):
 
 
 def fuente(t):
-    return cc.texto_a_fuente(t) if isinstance(t, bytes) else str(t)
+    return cc.texto_a_fuente(t, getattr(t, "letras", None)) if isinstance(t, bytes) else str(t)
 
 
 def emparejar(A, B):
@@ -1679,10 +1683,28 @@ class Juego:
             if len(self.filas) != len(cab) + 1:
                 raise Error("la tabla de líneas no tiene una fila por escena")
             self.escenas = [leer_escena(self.dec[o:o + n], k, self.filas[k]) for k, (o, n, _, _) in enumerate(cab[:-1])]
+            self.gaiji(os.path.join(os.path.dirname(f), "gaiji.txt"))
         except OSError as e:
             raise Error("%s: %s" % (f, e.strerror)) from None
         except (Error, struct.error, IndexError) as e:
             raise Error("%s: no parece un guion del juego (%s)" % (f, e)) from None
+
+    def gaiji(self, f):
+        """Con el gaiji.txt de un mod, sus códigos se leen como las letras que son."""
+        if not os.path.exists(f):
+            return
+        letras = {bytes.fromhex(m.group(1)): m.group(2)
+                  for l in leer_lineas(f) for m in [re.match(r"((?:[0-9A-Fa-f]{2}){1,2})=(.)", l)] if m}
+
+        def con(a):
+            if isinstance(a, bytes):
+                a = ConLetras(a)
+                a.letras = letras
+            return a
+        for lista, _ in self.escenas:
+            for x in lista:
+                if x.op >= 0:
+                    x.args = [[tuple(con(b) for b in it) for it in a] if isinstance(a, list) else con(a) for a in x.args]
 
 
 def nombres_del_juego(j):

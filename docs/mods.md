@@ -54,6 +54,13 @@ reads them from there. There is no second mods folder in the browser.
 
 ## Editing the script
 
+There are two tools, and both build the same `sn.bin`:
+
+- **`tools/ccstory.py`** writes the scenes as a script to read and change: `Ana: "Hello."`, `bg 39`, `choice:`, `if visits == 1:`. It is the one for
+  most changes, translations included: see [script.md](script.md).
+- **`tools/ccscript.py`**, described here, writes one line per instruction of the engine. It is the one for studying the engine, or for
+  seeing and controlling exactly what runs.
+
 `tools/ccscript.py` (Python 3, no dependencies) turns `sn.bin` into editable text and back:
 
 ```sh
@@ -167,6 +174,7 @@ its text is Shift-JIS (not tested yet).
 The script decides everything: pictures, music, choices, which scene comes next. This section adds things to it
 step by step. All the examples below have been assembled and run in ccrt. What each instruction does in detail
 is in [opcodes.md](opcodes.md).
+The same things in `ccstory.py` are in [script.md](script.md#step-by-step), and take fewer lines.
 
 Three rules save most of the trouble:
 

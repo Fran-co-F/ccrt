@@ -164,13 +164,18 @@ def es_lead(c):
     return 0x81 <= c <= 0x9F or 0xE0 <= c <= 0xFC
 
 
-def texto_a_fuente(b):
-    """Bytes CP932 -> texto para el archivo. Lo que no vuelve igual al codificarlo va como \\xHH."""
+def texto_a_fuente(b, letras=None):
+    """Bytes CP932 -> texto para el archivo. Lo que no vuelve igual al codificarlo va como \\xHH.
+    letras: los códigos de un gaiji.txt ({bytes: carácter})."""
     o = []
     i = 0
     while i < len(b):
         n = 2 if es_lead(b[i]) and i + 1 < len(b) else 1
         trozo = b[i:i + n]
+        if letras and trozo in letras:
+            o.append(letras[trozo])
+            i += n
+            continue
         try:
             ch = trozo.decode("cp932")
             ok = ch.encode("cp932") == trozo and not (len(ch) == 1 and 0xE000 <= ord(ch) <= 0xF8FF)

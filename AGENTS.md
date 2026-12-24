@@ -68,6 +68,7 @@ CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/something SDL_VIDEODRIVER=offscreen SDL_AUDI
 | `tools/regresion.sh REF NEW OUTPUT` | 25 fixed cases between two binaries (screenshots, state, text). For refactoring: must be identical |
 | `tools/revisar_opcodes.py [sn.bin]` | that `docs/opcodes.md`, `tools/ccscript.py` and `src/vm.c` agree on every opcode, and that no link in the documentation is broken. Run it after touching any of them |
 | `tools/probar_ccscript.py` | the script assembler, without the game: round trip of every opcode and its errors. With the game, `tools/ccscript.py probar sn.bin` |
+| `tools/probar_ccstory.py` | the scene language of `docs/script.md`, without the game: round trip of every command, errors, damaged input and the examples of the documentation. With the game, `tools/ccstory.py probar GAME` |
 | `tools/cobertura.sh OUTPUT [N]` | N chained playthroughs; which script instructions were executed (needs `CC_TOOLS`) |
 | `tools/comparar/comparar.sh OUTPUT [pages]` | the original's state against ccrt, page by page, from a new game |
 | `tools/comparar/og_ruta.py` | a full playthrough in the original following the choices of a ccrt run (`CCRT_RUTA`) |
