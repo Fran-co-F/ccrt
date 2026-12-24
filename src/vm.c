@@ -41,7 +41,7 @@ static const char *const SPEC[256] = {
     [0x70] = "", [0x71] = "VVV", [0x72] = "VV", [0x73] = "VVVVV", [0x74] = "VVV", [0x75] = "VV",
     [0x77] = "V", [0x78] = "V", [0x79] = "u", [0x7a] = "VVVVV", [0x7b] = "VV", [0x7c] = "VV",
     [0x7d] = "V", [0x7e] = "V", [0x7f] = "VV", [0x80] = "VV", [0x81] = "V", [0x82] = "V", [0x83] = "VV",
-    [0x85] = "VLs", [0x86] = "VVs", [0x8a] = "V", [0x8b] = "VV", [0x8c] = "VV", [0x8d] = "", [0x90] = "Vs",
+    [0x85] = "VLs", [0x86] = "VVs", [0x8a] = "V", [0x8b] = "VV", [0x8c] = "VV", [0x8d] = "", [0x90] = "VLs",
 };
 
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }

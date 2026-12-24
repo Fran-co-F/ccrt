@@ -63,6 +63,17 @@ def armar(t, nombre, escenas, lineas=LINEAS):
     return g
 
 
+# (línea, bytes que tiene que dar): la forma de los operandos según el original
+BYTES = [
+    ("  05", "05"),
+    ("  10 $E0, -2", "10 e0 80 fe ff"),
+    ("  36 5, b55", "36 05 00 37"),
+    ("  45 65535, 3, \"a\"", "45 ff ff 03 00 61 00"),
+    ("  45 13, \"a\"", "45 0d 00 61 00"),
+    ("  90 10, 3, \"a\"", "90 0a 00 03 00 61 00"),   # 0x42f120: lee el número de línea como 45/46/47/85
+    ("  90 13, \"a\"", "90 0d 00 61 00"),
+]
+
 # (línea mal escrita, que va en la línea 3 de la escena 0; o None y otro lineas.txt; parte del mensaje)
 ERRORES = [
     ("  zz 1", "escenas/000.txt:3"),
@@ -110,6 +121,11 @@ def main():
                   if l.startswith("  ") and l.split()[0] not in ("-", "=", ".bytes")}
         if set(cc.SPEC) - usados - cc.NO_SIGUE:
             mal("opcodes que no volvieron: %s" % " ".join("%02x" % x for x in set(cc.SPEC) - usados - cc.NO_SIGUE))
+        for k, (l, b) in enumerate(BYTES):
+            dec, _ = cc.ensamblar(armar(t, "b%d" % k, [".entradas @a\n@a:\n%s\n" % l, ESC1]), os.path.join(t, "sb%d" % k))
+            o, n = cc.cabecera(dec)[0][:2]
+            if dec[o + 4:o + n].hex(" ") != b:
+                mal("«%s» da %s y no %s" % (l.strip(), dec[o + 4:o + n].hex(" "), b))
         casos = [([".entradas @a\n@a:\n%s\n  05\n" % l, ESC1], LINEAS, d) for l, d in ERRORES]
         casos.append(([ESC1, ESC1, ESC1], LINEAS, "lineas.txt"))      # escena nueva sin su fila
         casos.append(([ESC1, ESC1], LINEAS.replace("-1 0 0 0", "-1 0 x 0"), "lineas.txt:4"))
