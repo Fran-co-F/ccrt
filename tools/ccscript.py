@@ -21,6 +21,7 @@ ASCII) y el resto a los códigos de usuario 0xF040-0xF9FC (ancho completo). ensa
 («A1=á», «F040=…»), que ccrt lee del mod para dibujarlos con la fuente del mod (font.ttf / font.otf).
 cc.exe mostraría katakana o nada en su lugar.
 """
+import contextlib
 import os
 import re
 import struct
@@ -58,6 +59,7 @@ SPEC = {
 }
 SALTOS = {0x01, 0x03, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d}
 NO_SIGUE = {0x01, 0x02, 0x05}   # salto, salto a escena, return
+DESTINO = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x30, 0x31, 0x32, 0x54, 0x83}   # escriben en $NN
 DATOS = {0x19, 0x24, 0x3a}      # u32 que apunta a una tabla de datos de la escena (0 = ninguna, en 3a)
 GAIJI_HI = range(0xF0, 0xFA)    # área de usuario de CP932 (Unicode U+E000-U+E757)
 GAIJI_1 = range(0xA1, 0xE0)     # katakana de medio ancho (un byte)
@@ -65,6 +67,15 @@ GAIJI_1 = range(0xA1, 0xE0)     # katakana de medio ancho (un byte)
 
 class Error(Exception):
     pass
+
+
+@contextlib.contextmanager
+def en(donde):
+    """Un valor mal escrito (un número que no es, un byte de más de 255...) se dice con el archivo y la línea."""
+    try:
+        yield
+    except (ValueError, IndexError, struct.error) as e:
+        raise Error("%s: valor mal escrito o fuera de rango (%s)" % (donde, e)) from None
 
 
 # ---------------------------------------------------------------- LZSS
@@ -496,29 +507,40 @@ class Escena:
         self.ents = None
         for nl, linea in enumerate(texto.splitlines(), 1):
             donde = "%s:%d" % (nombre, nl)
-            sin = linea.strip()
-            if not sin or sin.startswith(";"):
-                continue
-            if sin.endswith(":") and sin.startswith("@") and " " not in sin:
-                self.items.append((donde, "etq", sin[:-1]))
-            elif sin.startswith(".entradas"):
-                self.ents = sin.split()[1:]
-            elif sin.startswith(".bytes"):
-                self.items.append((donde, "bytes", bytes(int(x, 16) for x in sin.split()[1:])))
-            elif sin.startswith("- ") or sin.startswith("= "):
-                if not self.items or self.items[-1][1] != "op":
-                    raise Error("%s: elemento de menú o caso sin instrucción" % donde)
-                self.items[-1][2]["sub"].append((sin[0], partir(sin[2:], donde), donde))
-            else:
-                partes = sin.split(None, 1)
-                op = int(partes[0], 16)
-                if op != 0xFF and op not in SPEC:
-                    raise Error("%s: opcode %s desconocido" % (donde, partes[0]))
-                self.items.append((donde, "op", {"op": op, "args": partir(partes[1] if len(partes) > 1 else "", donde),
-                                                 "sub": []}))
+            with en(donde):
+                self.leer(linea.strip(), donde)
         if self.ents is None:
             raise Error("%s: falta .entradas" % nombre)
         self.gaiji = gaiji
+
+    def leer(self, sin, donde):
+        """Una línea del archivo -> self.items / self.ents."""
+        if not sin or sin.startswith(";"):
+            return
+        if sin.endswith(":") and sin.startswith("@") and " " not in sin:
+            self.items.append((donde, "etq", sin[:-1]))
+        elif sin.startswith("@"):
+            raise Error("%s: una etiqueta va sola en su línea, sin espacios y con : al final" % donde)
+        elif sin.startswith(".entradas"):
+            self.ents = sin.split()[1:]
+        elif sin.startswith(".bytes"):
+            self.items.append((donde, "bytes", bytes(int(x, 16) for x in sin.split()[1:])))
+        elif sin.startswith("- ") or sin.startswith("= "):
+            if not self.items or self.items[-1][1] != "op":
+                raise Error("%s: elemento de menú o caso sin instrucción" % donde)
+            if SPEC.get(self.items[-1][2]["op"]) != ("M" if sin[0] == "-" else "W"):
+                raise Error("%s: «%s» va después de %s" % (donde, sin[0], "un menú (31, 32, 54)" if sin[0] == "-"
+                                                                else "un switch (0e)"))
+            self.items[-1][2]["sub"].append((sin[0], partir(sin[2:], donde), donde))
+        else:
+            partes = sin.split(None, 1)
+            op = int(partes[0], 16)
+            if op != 0xFF and op not in SPEC:
+                raise Error("%s: opcode %s desconocido" % (donde, partes[0]))
+            args = partir(partes[1] if len(partes) > 1 else "", donde)
+            if op == 0xFF and args:
+                raise Error("%s: ff no lleva operandos" % donde)
+            self.items.append((donde, "op", {"op": op, "args": args, "sub": []}))
 
     def codificar(self, etq):
         """Bytes de la escena; con etq=None las etiquetas valen 0 (primera pasada, para medir)."""
@@ -538,65 +560,69 @@ class Escena:
         for e in self.ents:
             o += u(("x", e), self.nombre)
         for donde, tipo, d in self.items:
-            if tipo == "etq":
-                if d in pos:
-                    raise Error("%s: etiqueta %s repetida" % (donde, d))
-                pos[d] = len(o)
-            elif tipo == "bytes":
-                o += d
-            else:
-                op, args = d["op"], d["args"]
-                o.append(op)
-                if op == 0xFF:
-                    continue
-                sp = SPEC[op]
-                if sp in ("M", "W"):
-                    esp = ["V", "V"] if sp == "M" else ["V"]
-                    if len(args) != len(esp):
-                        raise Error("%s: %02x lleva %d operandos y después las líneas - / =" % (donde, op, len(esp)))
-                    o += leer_v(args[0], donde)
-                    o += struct.pack("<H", len(d["sub"]))
-                    if sp == "M":
-                        o += leer_v(args[1], donde)
-                    for marca, sub, dd in d["sub"]:
+            with en(donde):
+                if tipo == "etq":
+                    if d in pos:
+                        raise Error("%s: etiqueta %s repetida" % (donde, d))
+                    pos[d] = len(o)
+                elif tipo == "bytes":
+                    o += d
+                else:
+                    op, args = d["op"], d["args"]
+                    o.append(op)
+                    if op == 0xFF:
+                        continue
+                    sp = SPEC[op]
+                    if op in DESTINO and args and not args[0][1].startswith("$"):
+                        raise Error("%s: el primer operando de %02x es la variable donde escribe ($NN)" % (donde, op))
+                    if sp in ("M", "W"):
+                        esp = ["V", "V"] if sp == "M" else ["V"]
+                        if len(args) != len(esp):
+                            raise Error("%s: %02x lleva %d operandos y después las líneas - / =" % (donde, op, len(esp)))
+                        o += leer_v(args[0], donde)
+                        o += struct.pack("<H", len(d["sub"]))
                         if sp == "M":
-                            if marca != "-" or len(sub) != 5 or sub[4][0] != "s":
-                                raise Error("%s: una opción de menú es «- condición, hN, hN, @salto o 0, \"texto\"»" % dd)
-                            o += leer_v(sub[0], dd)
-                            for tok in sub[1:3]:
-                                o += struct.pack("<H", int(tok[1].lstrip("h"), 0))
-                            o += u(sub[3], dd)
-                            o += fuente_a_texto(sub[4][1], self.gaiji, dd) + b"\0"
-                        else:
-                            if marca != "=" or len(sub) != 2:
-                                raise Error("%s: un caso es «= valor, @etiqueta»" % dd)
-                            o += leer_v(sub[0], dd) + u(sub[1], dd)
-                    continue
-                k = 0
-                prev = None
-                for t in sp:
-                    if t == "L":
-                        if prev not in (10, 0xFFFF):
-                            continue
-                    if k >= len(args):
-                        raise Error("%s: faltan operandos para %02x (%s)" % (donde, op, sp))
-                    tok = args[k]
-                    k += 1
-                    if t in "VL":
-                        o += leer_v(tok, donde)
-                        prev = valor_v(tok)
-                        if t == "V" and tok[1].startswith("$") and "L" in sp:
-                            raise Error("%s: la ventana de un texto no puede ser una variable" % donde)
-                    elif t == "u":
-                        o += u(tok, donde)
-                    elif t == "b":
-                        o.append(int(tok[1].lstrip("b"), 0))
-                    elif t == "s":
-                        if tok[0] != "s":
-                            raise Error("%s: esperaba un texto entre comillas" % donde)
-                        o += fuente_a_texto(tok[1], self.gaiji, donde) + b"\0"
-                if k != len(args):
-                    raise Error("%s: sobran operandos en %02x (%s)" % (donde, op, sp))
+                            o += leer_v(args[1], donde)
+                        for marca, sub, dd in d["sub"]:
+                            with en(dd):
+                                if sp == "M":
+                                    if marca != "-" or len(sub) != 5 or sub[4][0] != "s":
+                                        raise Error("%s: una opción de menú es «- condición, hN, hN, @salto o 0, \"texto\"»" % dd)
+                                    o += leer_v(sub[0], dd)
+                                    for tok in sub[1:3]:
+                                        o += struct.pack("<H", int(tok[1].lstrip("h"), 0))
+                                    o += u(sub[3], dd)
+                                    o += fuente_a_texto(sub[4][1], self.gaiji, dd) + b"\0"
+                                else:
+                                    if marca != "=" or len(sub) != 2:
+                                        raise Error("%s: un caso es «= valor, @etiqueta»" % dd)
+                                    o += leer_v(sub[0], dd) + u(sub[1], dd)
+                        continue
+                    k = 0
+                    prev = None
+                    for t in sp:
+                        if t == "L":
+                            if prev not in (10, 0xFFFF):
+                                continue
+                        if k >= len(args):
+                            raise Error("%s: faltan operandos para %02x (%s)" % (donde, op, sp))
+                        tok = args[k]
+                        k += 1
+                        if t in "VL":
+                            o += leer_v(tok, donde)
+                            prev = valor_v(tok)
+                            if t == "V" and tok[1].startswith("$") and "L" in sp:
+                                raise Error("%s: la ventana de un texto no puede ser una variable" % donde)
+                        elif t == "u":
+                            o += u(tok, donde)
+                        elif t == "b":
+                            o.append(int(tok[1].lstrip("b"), 0))
+                        elif t == "s":
+                            if tok[0] != "s":
+                                raise Error("%s: esperaba un texto entre comillas" % donde)
+                            o += fuente_a_texto(tok[1], self.gaiji, donde) + b"\0"
+                    if k != len(args):
+                        raise Error("%s: sobran operandos en %02x (%s)" % (donde, op, sp))
         return bytes(o), pos
 
 
@@ -625,6 +651,13 @@ def ensamblar(carpeta, salida):
                     i += 1
     gaiji = Gaiji(usados_1)
     escenas = [Escena(t, "escenas/" + f, gaiji) for t, f in zip(textos, archivos)]
+    for e in escenas:   # 02 / 04 con números fijos: que la escena y la entrada existan
+        for donde, tipo, d in e.items:
+            if tipo == "op" and d["op"] in (0x02, 0x04) and len(d["args"]) == 2:
+                with en(donde):
+                    k, n = (valor_v(t) for t in d["args"])
+                    if k is not None and (k >= len(escenas) or n is not None and n >= len(escenas[k].ents)):
+                        raise Error("%s: no existe la entrada %s de la escena %d" % (donde, n, k))
     datos = []
     for e in escenas:
         _, pos = e.codificar(None)
@@ -637,10 +670,14 @@ def ensamblar(carpeta, salida):
         for nl, linea in enumerate(fh, 1):
             linea = linea.split(";")[0].strip()
             if linea:
-                x = [int(v) for v in linea.split()]
-                if len(x) != 4:
-                    raise Error("lineas.txt:%d: van 4 números" % nl)
-                filas.append(struct.pack("<4i", *x))
+                with en("lineas.txt:%d" % nl):
+                    x = [int(v) for v in linea.split()]
+                    if len(x) != 4:
+                        raise Error("lineas.txt:%d: van 4 números" % nl)
+                    filas.append(struct.pack("<4i", *x))
+    if len(filas) != len(escenas) + 2:   # dos más al final: los totales y una fila con -1
+        raise Error("lineas.txt: hay %d filas para %d escenas; van una por escena y, al final, los totales y la de -1"
+                    % (len(filas), len(escenas)))
     datos.append(b"".join(filas))
     n = len(datos)
     off = 16 * n
