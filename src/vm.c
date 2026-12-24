@@ -1626,6 +1626,13 @@ static void update_slots(Vm *vm)
     }
 }
 
+// 0x42f5c0 / 0x42f660 / 0x42f6d0: los tres intérpretes saltean el byte 0xff (relleno) antes de cada
+// instrucción, sin contarlo. sn.bin no tiene ninguno; un guion editado puede tenerlo
+static void saltar_relleno(Vm *vm)
+{
+    while (vm->pc < vm->scene_len[vm->scene] && *ip(vm) == 0xff) vm->pc++;
+}
+
 int vm_run_frame(Vm *vm)
 {
     if (!vm->replay) sound_frame(vm);
@@ -1661,6 +1668,7 @@ int vm_run_frame(Vm *vm)
     case W_NONE: break;
     }
     for (int guard = 0; guard < 200000; guard++) {
+        saltar_relleno(vm);
         // FUN_0042f6d0: la carga termina cuando el contador llega al de la ranura
         if (vm->replay && vm->count == vm->replay_target) { vm->replay = 0; return 1; }
         int sc = vm->scene;
@@ -1694,6 +1702,7 @@ void vm_skip_jump(Vm *vm, int mode)
     vm->trans_cmd = vm->trans_active = vm->trans_t = vm->trans_n = 0;
     update_slots_finish(vm);
     for (long guard = 0; guard < 10000000; guard++) {
+        saltar_relleno(vm);
         int sc = vm->scene;
         uint32_t at = vm->pc;
         int stop = step(vm);
