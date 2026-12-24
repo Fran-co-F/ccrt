@@ -626,15 +626,9 @@ class Escena:
         return bytes(o), pos
 
 
-def ensamblar(carpeta, salida):
-    archivos = sorted(f for f in os.listdir(os.path.join(carpeta, "escenas")) if re.fullmatch(r"\d+\.txt", f))
-    if [int(f[:-4]) for f in archivos] != list(range(len(archivos))):
-        raise Error("escenas/ tiene que tener 000.txt, 001.txt... sin huecos")
-    textos = []
-    for f in archivos:
-        with open(os.path.join(carpeta, "escenas", f), encoding="utf-8") as fh:
-            textos.append(fh.read())
-    # katakana de medio ancho que el guion sí usa (como carácter o como \xHH sin byte alto antes): no son gaiji
+def medio_ancho_usado(textos):
+    """Katakana de medio ancho que las cadenas entre comillas ya usan (como carácter o como \\xHH sin byte alto
+    antes): esos códigos no pueden ser gaiji."""
     usados_1 = set()
     for t in textos:
         for cad in re.findall(r'"((?:[^"\\]|\\.)*)"', t):
@@ -649,8 +643,11 @@ def ensamblar(carpeta, salida):
                     if b[i] in GAIJI_1:
                         usados_1.add(b[i])
                     i += 1
-    gaiji = Gaiji(usados_1)
-    escenas = [Escena(t, "escenas/" + f, gaiji) for t, f in zip(textos, archivos)]
+    return usados_1
+
+
+def codificar_escenas(escenas):
+    """Los bytes de cada escena, con los destinos de 02/04 comprobados."""
     for e in escenas:   # 02 / 04 con números fijos: que la escena y la entrada existan
         for donde, tipo, d in e.items:
             if tipo == "op" and d["op"] in (0x02, 0x04) and len(d["args"]) == 2:
@@ -665,6 +662,43 @@ def ensamblar(carpeta, salida):
         if pos2 != pos:
             raise Error("%s: las etiquetas se movieron entre pasadas" % e.nombre)
         datos.append(b)
+    return datos
+
+
+def unir(datos):
+    """Las escenas y, al final, la tabla de líneas -> el guion sin comprimir, con su cabecera."""
+    off = 16 * len(datos)
+    cab = bytearray()
+    for b in datos:
+        cab += struct.pack("<4I", off, len(b), 0, 0)
+        off += len(b)
+    return bytes(cab) + b"".join(datos)
+
+
+def escribir(dec, gaiji, salida):
+    """sn.bin y, si hay caracteres fuera de CP932, gaiji.txt."""
+    os.makedirs(salida, exist_ok=True)
+    with open(os.path.join(salida, "sn.bin"), "wb") as f:
+        f.write(lzss_comprimir(dec))
+    gpath = os.path.join(salida, "gaiji.txt")
+    if gaiji.cod:
+        with open(gpath, "w", encoding="utf-8", newline="\n") as f:
+            f.write(gaiji.archivo())
+    elif os.path.exists(gpath):
+        os.remove(gpath)
+
+
+def ensamblar(carpeta, salida):
+    archivos = sorted(f for f in os.listdir(os.path.join(carpeta, "escenas")) if re.fullmatch(r"\d+\.txt", f))
+    if [int(f[:-4]) for f in archivos] != list(range(len(archivos))):
+        raise Error("escenas/ tiene que tener 000.txt, 001.txt... sin huecos")
+    textos = []
+    for f in archivos:
+        with open(os.path.join(carpeta, "escenas", f), encoding="utf-8") as fh:
+            textos.append(fh.read())
+    gaiji = Gaiji(medio_ancho_usado(textos))
+    escenas = [Escena(t, "escenas/" + f, gaiji) for t, f in zip(textos, archivos)]
+    datos = codificar_escenas(escenas)
     filas = []
     with open(os.path.join(carpeta, "lineas.txt"), encoding="utf-8") as fh:
         for nl, linea in enumerate(fh, 1):
@@ -678,23 +712,8 @@ def ensamblar(carpeta, salida):
     if len(filas) != len(escenas) + 2:   # dos más al final: los totales y una fila con -1
         raise Error("lineas.txt: hay %d filas para %d escenas; van una por escena y, al final, los totales y la de -1"
                     % (len(filas), len(escenas)))
-    datos.append(b"".join(filas))
-    n = len(datos)
-    off = 16 * n
-    cab = bytearray()
-    for b in datos:
-        cab += struct.pack("<4I", off, len(b), 0, 0)
-        off += len(b)
-    dec = bytes(cab) + b"".join(datos)
-    os.makedirs(salida, exist_ok=True)
-    with open(os.path.join(salida, "sn.bin"), "wb") as f:
-        f.write(lzss_comprimir(dec))
-    gpath = os.path.join(salida, "gaiji.txt")
-    if gaiji.cod:
-        with open(gpath, "w", encoding="utf-8", newline="\n") as f:
-            f.write(gaiji.archivo())
-    elif os.path.exists(gpath):
-        os.remove(gpath)
+    dec = unir(datos + [b"".join(filas)])
+    escribir(dec, gaiji, salida)
     return dec, len(gaiji.cod)
 
 
