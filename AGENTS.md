@@ -66,6 +66,8 @@ CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/something SDL_VIDEODRIVER=offscreen SDL_AUDI
 | Tool | Purpose |
 |---|---|
 | `tools/regresion.sh REF NEW OUTPUT` | 25 fixed cases between two binaries (screenshots, state, text). For refactoring: must be identical |
+| `tools/revisar_opcodes.py [sn.bin]` | that `docs/opcodes.md`, `tools/ccscript.py` and `src/vm.c` agree on every opcode, and that no link in the documentation is broken. Run it after touching any of them |
+| `tools/probar_ccscript.py` | the script assembler, without the game: round trip of every opcode and its errors. With the game, `tools/ccscript.py probar sn.bin` |
 | `tools/cobertura.sh OUTPUT [N]` | N chained playthroughs; which script instructions were executed (needs `CC_TOOLS`) |
 | `tools/comparar/comparar.sh OUTPUT [pages]` | the original's state against ccrt, page by page, from a new game |
 | `tools/comparar/og_ruta.py` | a full playthrough in the original following the choices of a ccrt run (`CCRT_RUTA`) |
@@ -102,6 +104,7 @@ the original) and a sound effect fade that is off by 1 for the same reason.
 ## Key facts about the original
 
 - 60 logic frames per second; the original doesn't limit drawn frames.
+- Every opcode is in [docs/opcodes.md](docs/opcodes.md).
 - Three opcode tables: game `0x4c7bc0`, skip `0x4c7e08`, load `0x4c8078`. When loading and skipping,
   many instructions use the load function, which neither yields the frame nor waits.
 - `savedata.bin`: 0x2e074 bytes, 100 quick slots (+0x2144) and 100 normal slots (+0x180dc) of 900 bytes.

@@ -30,8 +30,9 @@ The same layout as the game's `data/` folder. Case doesn't matter.
 | `bgm/5.flac`, `se/40.wav` | music and sound effects |
 
 For CPKs, the folder is the CPK name without `.cpk` and the file is the number, in decimal; the
-extension doesn't matter (`bg/0123.png` and `bg/123` are the same). Numbers the CPK doesn't have can
-be added too.
+extension doesn't matter (`bg/0123.png` and `bg/123` are the same). Voices, sound effects and music can also
+have numbers the CPK doesn't have; images can't, because the engine turns any image above 3436 into image 0
+(see [A picture, music, a sound and a voice](#4-a-picture-music-a-sound-and-a-voice)).
 
 - **Images:** PNG (one image, no offset) or the game's format (xtx, or the multi-image container as it
   comes out of the CPK). Files with several images (characters with separate mouth and eyes) can only be
@@ -75,10 +76,10 @@ stops with the file and line (`escenas/050.txt:14: ...`) and writes nothing.
 3. `tools/ccscript.py ensamblar script/ mods/10-translation/`, add a `font.ttf` to the same folder if the
    language needs characters outside Shift-JIS, and start ccrt: it prints `mods: 10-translation (N
    archivos)` and, with special characters, `gaiji: N caracteres`.
-4. Start a new game (old saves point into the old script, see below).
+4. Start a new game (see [Line numbers and saves](#line-numbers-and-saves)).
 
-To get to a scene quickly, keep a save just before it (in a slot made with the edited script) or use
-skip (`-K`, see [options.md](options.md)).
+To get to a scene quickly, keep a save just before it, use skip (`-K`) or start right at it (`-s`): see
+[Trying a change quickly](#trying-a-change-quickly).
 
 ### What a line of dialogue looks like
 
@@ -100,22 +101,22 @@ The text instructions:
 | Op | Operands | What it does |
 |---|---|---|
 | `45` | window, line, text | types the text character by character (the normal dialogue); a save point |
-| `46` | window, line, text | the same as `45` |
+| `46` | window, line, text | like `45`; the game never uses it |
 | `47` | window, [line,] text | shows the text all at once, centred (the speaker's name) |
-| `85` | window, line, text | like `45`, but not a save point |
+| `85` | window, line, text | blank lines to push the text down (the game never puts words in it); not a save point |
 | `48` | window | line break |
 | `31` / `32` / `54` | variable, count, flags + one `-` line per choice | choice menus |
 
 Windows: `65535` (also written `10`) is the main one, `13` the speaker's name, `70` and `71` two
 special ones. The line number is only there for windows `65535` and `10`. Leave the voice and sound
-instructions around the text where they are. The other opcodes (images, sound, effects) are
-described, as far as they are known, in [OPCODES.md](../OPCODES.md) and in the comments of `src/vm.c`.
+instructions around the text where they are. Every other instruction is in [opcodes.md](opcodes.md), and
+[Changing more than the text](#changing-more-than-the-text) has worked examples.
 
 ### Syntax
 
 - One instruction per line: the opcode in hex, then the operands separated by commas.
-- Numbers are decimal (`0x` for hex, negatives allowed); `$NN` is a script variable (in hex); `@XXXX` a label;
-  `bN` a byte; `hN` a raw 16-bit value.
+- The opcode is always hex, without `0x`. Operands are decimal (`0x` for hex, negatives allowed: `-1` is the
+  same as `65535`); `$NN` is a script variable (in hex); `@XXXX` a label; `bN` a byte; `hN` a raw 16-bit value.
 - `@XXXX:` alone on a line defines a label; `.entradas` lists the scene's entry points; `.bytes` is data
   that is not code (animation tables and the like): leave it alone. `ff` is a one-byte filler.
 - In a menu, each choice is `- condition, hN, hN, @jump or 0, "text"`; in a switch (`0e`), each case is
@@ -133,18 +134,235 @@ Japanese doesn't care; for languages with spaces, put `%N` where the line should
 With the default layout, the main window holds **60 half-width characters per line** (ASCII and the narrow
 characters of the next section; 30 Japanese ones) and **3 lines** per page. The script can move and resize
 windows (`4c`, `68`) and change the font size (`4b`), so some scenes differ: try them. A longer text
-needs a new page: copy the whole block (from `45` to `49`) and give the new `45` its own line number.
+needs a new page: copy the whole block (from `45` to `49`), and see
+[Line numbers and saves](#line-numbers-and-saves) for the number of the new `45`.
 
 ### Line numbers and saves
 
-- Line numbers mark text as read (for "skip read text"): a new line can reuse
-  its neighbour's number, or take a new one below the scene's count in `lineas.txt` (raise the count if
-  needed: `lineas.txt` has one row per scene, the first number is the count, leave the other three alone).
-- Saves store positions in the script, so saves made with a different `sn.bin` don't load correctly:
-  start a new game after changing the script.
+- Line numbers mark text as read (for "skip read text"). For a new line the easy choice is **65535**, which
+  means "no number": it is never marked as read and skipping doesn't stop at it. It can also reuse its
+  neighbour's number.
+- A new line can have its own number too, if the scene's count in `lineas.txt` is raised (one row per scene,
+  the first number is the count; numbers go from 0 to count - 1). But the read marks are one long list, scene
+  after scene: raising a count moves the marks of **every later scene**, so with an old save file, lines
+  that were never read look read and the other way round. Do it only for a mod that starts from a clean save
+  file. The list has room for 60,000 lines and the game uses 53,812.
+- A save doesn't store the scene; it stores **how many instructions had run** and which choices were taken,
+  and loading runs the script again from the start of the game up to that count. So with an edited script:
+  - if nothing that had already run by the time of the save changed, the save still loads right;
+  - if something before it changed, even one instruction more or less, it lands in the wrong place, with the
+    wrong variables, and keeps going. Measured: a save loaded after adding the seven-instruction page of
+    example 1 to an earlier scene came back one page before the right one;
+  - ccrt compares the position in the file with the one in the save, and prints `carga: contador ...` in the terminal when
+    they differ. That also happens when the place is right but something before it changed size, so the message
+    is a hint, not proof, and its absence isn't proof either.
+- So after changing the script, start a new game. Replacing the text of an existing string doesn't change the
+  count, so for a plain translation saves do load in the right place.
 
 An assembled `sn.bin` uses the same format as the original, so `cc.exe` should run it too as long as all
 its text is Shift-JIS (not tested yet).
+
+## Changing more than the text
+
+The script decides everything: pictures, music, choices, which scene comes next. This section adds things to it
+step by step. All the examples below have been assembled and run in ccrt. What each instruction does in detail
+is in [opcodes.md](opcodes.md).
+
+Three rules save most of the trouble:
+
+- **New lines of text use 65535 as line number**, unless you need "skip read text" to know about them (above).
+- **New variables**: the game never touches the flags `$40`-`$59` (0 or 1) or the numbers `$E0`-`$FE`. Everything
+  is 0 at the start of a new game and is kept from scene to scene.
+- **Labels** only exist inside their scene. Give yours a prefix (`@my_`), so they don't clash with the ones
+  the disassembler wrote.
+
+### Trying a change quickly
+
+```sh
+tools/ccscript.py ensamblar script/ test/10-mine/        # test/ is a mods folder just for this
+CCRT_MODS=test CCRT_SAVE_DIR=/tmp/try ./ccrt.sh -s 45    # start at scene 45, with separate saves
+```
+
+- `-s N` starts at a scene, `-e M` at one of its entries, `-K 1` skips from the first frame, `-v` prints each line of
+  text, the choices and the instructions ccrt doesn't implement. All of them are in [options.md](options.md).
+- With `-s` the scene starts from nothing: every variable is 0 and there is no picture, music or text window
+  unless the scene sets them. In the game, it inherits what the previous one left.
+- Don't save in a game started with `-s`: loading always runs the script from scene 0, so that save goes somewhere
+  else. To test saving, start a new game.
+- Without a window or sound, for a script or another machine: `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ./ccrt.sh
+  -a -f 3000 -s 45` plays by itself for 3000 frames, taking the first option of each choice (another one with
+  `CCRT_CHOICE_SEED=n`).
+
+### 1. A new page of dialogue
+
+In `escenas/045.txt`, find the first page with a speaker (the one with `45 65535, 12,`). After its `49 65535, 65535`, add:
+
+```
+  4f 13, 1
+  47 13, "Narrator"
+  45 65535, 65535, "This page is new.%NIt has two lines."
+  4a 65535
+  6a 65535, 65535
+  49 65535, 65535
+  4f 13, 0
+```
+
+For a page without a speaker leave out the `4f` and `47` lines.
+
+### 2. A choice with two branches that meet again
+
+```
+  31 $E0, 0
+    - 1, h65535, h65535, @my_open, "Open the door"
+    - 1, h65535, h65535, @my_leave, "Walk away"
+@my_open:
+  10 $40, 1
+  45 65535, 65535, "The door opens."
+  4a 65535
+  6a 65535, 65535
+  49 65535, 65535
+  01 @my_after
+@my_leave:
+  10 $40, 0
+  45 65535, 65535, "You walk away."
+  4a 65535
+  6a 65535, 65535
+  49 65535, 65535
+@my_after:
+```
+
+- Each option has a condition (`1` is always shown; with a variable, such as `$41`, it is shown only when it isn't 0),
+  two values to leave at `h65535`, where it jumps and its text. With `0` as the jump, the script goes on below the
+  menu.
+- `$E0` ends up with the number of the option, from 0, counting the hidden ones.
+- `01 @my_after` skips the other branch. Without it, the first one runs into the second.
+- Up to 12 visible options, of up to 255 bytes each. Of these, 10 fit on the screen.
+- The first `h` is the number that marks an option as already chosen; `h65535` is "none".
+
+### 3. Setting and checking a variable
+
+Later on, even in another scene:
+
+```
+  0c $40, @my_closed
+  45 65535, 65535, "The door is still open."
+  4a 65535
+  6a 65535, 65535
+  49 65535, 65535
+@my_closed:
+  11 $E1, 1
+  0a $E1, 3, @my_few
+  10 $E1, 0
+@my_few:
+```
+
+`0c` jumps if the variable is 0. `11` adds 1 to `$E1`, `0a` jumps while it is less than 3, and `10` sets it back to 0. The
+other comparisons and operations are in [Flow](opcodes.md#flow) and [Variables](opcodes.md#variables). The first operand of an operation is where
+the result goes, so it always has a `$`.
+
+### 4. A picture, music, a sound and a voice
+
+```
+  ; background: keep the old screen, change layer 7 and cross-fade (16 frames)
+  2d 6, 0
+  1a 7, 3436
+  1b
+  1c
+  1e 7, 128, 128, 128, 128
+  2d 8, 3
+  2e
+  ; music: fade out for 1 second, then track 5, from silence to full in half a second
+  75 65535, 60
+  3c 60
+  36 5, b55
+  75 100, 30
+  ; sound effect 40, once
+  71 0, 40, 0
+  5a
+  ; voice 9000, and the line it reads
+  44 10, 9000
+  59
+  45 65535, 65535, "A line with a voice."
+  4a 65535
+  6a 65535, 65535
+  49 65535, 65535
+```
+
+- The numbers are the files of `bg.cpk`, `bgm.cpk`, `se.cpk` and `vo.cpk`
+  ([Finding a file's number](#finding-a-files-number)), or your own files in the mod.
+- **Your own picture** has to take the number of one the script doesn't use, because 3436 is the highest the engine accepts.
+  3436 itself is free (a blank white image): `bg/3436.png`, 1280x720. 2,356 of the 3,437 are never shown by the script.
+- **Your own music, sounds and voices** can have any new number: `vo/20000.ogg` and `44 10, 20000`.
+- Layer 7 is the one the game uses for backgrounds in most scenes, and characters go in the layers in front. To
+  hide a layer, `25 layer, 0`.
+- `44` is always followed by `59`, `71` by `5a`, and `36` carries a `b55`. Keep them together: with -1 (65535) to stop a sound,
+  the engine skips the byte that comes next.
+- Volumes stay as they were left: after fading the music out, `75 100, n` is needed to hear the next track.
+
+### 5. Going to another scene
+
+- `02 46, 0` leaves this scene and goes on from entry 0 of scene 46. Nothing after it runs.
+- `04 46, 0` calls it: when the other scene reaches its `05`, the script goes on right after the `04`. Up to 64 calls deep in ccrt.
+
+The entries are the ones in the scene's `.entradas` line, counting from 0. Almost every scene has only entry 0.
+The scene and the entry have to exist, or `ensamblar` says so.
+
+### 6. A new scene
+
+The file has scenes 0 to 351, so the next one is `escenas/352.txt`:
+
+```
+; my scene
+.entradas @start
+@start:
+  ; keep the screen and hide what the previous scene left
+  2d 6, 0
+  25 0, 0
+  25 1, 0
+  25 2, 0
+  25 3, 0
+  25 4, 0
+  25 5, 0
+  25 6, 0
+  ; a white background in layer 7, behind everything
+  1a 7, 3435
+  1b
+  1c
+  1d 7, 0, 0
+  1e 7, 128, 128, 128, 128
+  1f 7, 0, 0, 0, 256, 256
+  20 7, 640, 360
+  21 7, 256, 256
+  22 7, 9
+  23 7, 0, 0, 0
+  72 7, 0
+  25 7, 1
+  ; the usual text window, visible, and the name window hidden
+  4c 10, 0, 543
+  6e 10, 0
+  68 10, 100, 17, 1080, 114
+  69 1
+  4f 10, 1
+  4f 13, 0
+  ; cross-fade to all of that
+  2d 8, 3
+  2e
+  45 65535, 65535, "A scene that wasn't there."
+  4a 65535
+  6a 65535, 65535
+  49 65535, 65535
+  05
+```
+
+It also needs its row in `lineas.txt`: `0 0 0 -1`, **before the last two rows** (those are not scenes). The first number is how
+many line numbers the scene uses: 0 when all its lines are 65535.
+
+Try it with `-s 352`; there, the final `05` has nowhere to return to and ccrt closes. To make it part of the game, call it from
+an existing scene with `04 352, 0`. When it returns, its background and window are still there: a scene in the
+middle of another has to be followed by whatever sets up the picture again.
+
+New scenes go at the end. Inserting one in the middle would change the number of all the following ones, which the
+rest of the script uses.
 
 ## Characters outside Shift-JIS
 
@@ -171,11 +389,13 @@ characters, the rest go to full cells and look wider than ASCII.
   skipped. `CCRT_MODS_LOG=1` prints every file the game reads and whether it came from a mod.
 - **A scene breaks after editing it:** `tools/ccscript.py probar` on the original confirms the tool is fine;
   then compare your `script/` with git against the fresh disassembly. The usual causes are a removed label
-  that something still jumps to (the assembler says so) or a block missing its `4a` (no click wait) or
-  `49` (text piles up).
+  that something still jumps to (the assembler says so), a block missing its `4a` (no click wait) or
+  `49` (text piles up), or a `44`, `71` or `36` without the instruction that has to follow it.
+- **`demasiadas instrucciones sin ceder` in the terminal:** a loop that never waits. Put a `3c 1` (wait one frame) inside.
 - **Boxes or blanks instead of letters:** missing `font.ttf` in the same mod as `gaiji.txt`, or a font
   without those characters.
-- **Loading a save goes to the wrong place:** saves from before the script change; start a new game.
+- **Loading a save goes to the wrong place:** a save from before the script change, or made in a game started with `-s`;
+  start a new game.
 
 ## Sharing a mod
 
