@@ -105,6 +105,10 @@ renderer (Vulkan); if it isn't available, ccrt uses the usual renderer and only 
 Any fragment-type mpv shader (`//!HOOK MAIN`, no `//!COMPUTE`) can be added by dropping the `.glsl` in
 `~/.config/ccrt/shaders/`.
 
+**Sharp text and text size.** The picture goes through the scaling filter, but the letters are drawn separately at the
+window's own resolution (on by default; no difference at 1280×720). The dialogue can also be enlarged to 115, 130 or
+150 %; a page that wouldn't fit uses the largest size that does. See [docs/options.md](docs/options.md#sharp-text).
+
 **Text for Yomitan.** ccrt sends each line, once it has finished appearing, to a local WebSocket server
 (`ws://127.0.0.1:6677`, the usual texthooker port). Open [texthooker-ui](https://github.com/Renji-XD/texthooker-ui)
 with Yomitan and it connects on its own. In `ccrt.ini`:

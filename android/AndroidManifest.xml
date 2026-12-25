@@ -3,8 +3,8 @@
      carga libSDL3.so y libmain.so (ccrt) y llama a SDL_main. Ver docs/platforms.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.fran_co_f.ccrt"
-    android:versionCode="4"
-    android:versionName="0.3.1">
+    android:versionCode="5"
+    android:versionName="0.4.0">
 
     <uses-feature android:glEsVersion="0x00020000" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
