@@ -276,7 +276,8 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
         else if (!strcmp(argv[i], "-o") && i + 2 < argc) { p->shots = argv[++i]; p->max_shots = atoi(argv[++i]); }
         else game = argv[i];
     }
-    const char *recordado = conf_get("juego", "");
+    static char recordado[1100];   // copia: conf_get no vale después de otro conf_load (escala_init)
+    snprintf(recordado, sizeof recordado, "%s", conf_get("juego", ""));
     if (!game && *recordado && hay_juego(recordado)) game = recordado;   // elegida antes (elegir_juego)
     if (!game) game = plat_dir_juego();
     // Sin consola (Android, doble clic): si no está, elegir la carpeta. No en las pruebas ni en el navegador,
