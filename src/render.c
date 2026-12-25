@@ -8,9 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "componer.h"
+#include "cadena.h"
 #include "escala.h"
 #include "fx.h"
 #include "font.h"
+#include "fuentes.h"
+#include "letras.h"
 #include "nitido.h"
 #include "img.h"
 #include "save.h"
@@ -294,7 +298,7 @@ void scene_anim_logic(Vm *vm)
 
 /* ---- texto ---- */
 
-typedef struct { int code; float scale, k; SDL_Texture *t; int n; } Glyph;
+typedef struct { int code; float scale, k; SDL_Texture *t; int n, h, ox, oy; } Glyph;   // n: ancho; ox, oy: fuentes.h
 #define GLYPHS 8192
 #define GLYPHS_PIXELES (24 << 20)   // 96 MB: con el texto nítido a 4K cada uno ocupa hasta diez veces más
 static Glyph glyphs[GLYPHS];
@@ -318,6 +322,19 @@ static Glyph *glyph_get(int code, float scale, float k)
         Glyph *g = &glyphs[(h + i) % GLYPHS];
         if (g->t && g->code == code && g->scale == scale && g->k == k) return g;
         if (g->t) continue;
+        if (code & LETRA_LIBRE) {
+            LetraImagen im = {0};
+            bool hay = fuentes_dibujar((uint32_t)(code & ~LETRA_LIBRE), scale * k, &im);
+            if (!hay) { im.w = im.h = 1; im.rgba = calloc(1, 4); }   // un espacio: para no volver a buscarlo
+            g->t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, im.w, im.h);
+            if (g->t) SDL_UpdateTexture(g->t, NULL, im.rgba, im.w * 4);
+            free(im.rgba);
+            g->n = im.w;
+            g->h = im.h;
+            g->ox = im.ox;
+            g->oy = im.oy;
+            goto listo;
+        }
         static uint8_t *px;
         static int lado;
         int max = (int)ceilf((FONT_CELL * scale + 1) * k) + 1;
@@ -332,13 +349,16 @@ static Glyph *glyph_get(int code, float scale, float k)
         if (!n) return NULL;
         g->t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, n, n);
         SDL_UpdateTexture(g->t, NULL, px, n * 4);
+        g->n = g->h = n;
+        g->ox = g->oy = 0;
+    listo:
+        if (!g->t) return NULL;
         SDL_SetTextureBlendMode(g->t, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(g->t, SDL_SCALEMODE_NEAREST);
         g->code = code;
         g->scale = scale;
         g->k = k;
-        g->n = n;
-        glyphs_pixeles += (size_t)n * n;
+        glyphs_pixeles += (size_t)g->n * g->h;
         nglyphs_cached++;
         return g;
     }
@@ -353,8 +373,11 @@ static void draw_cell_rgba(int code, float x, float y, float scale, float k, con
     if (!g) return;
     SDL_SetTextureColorMod(g->t, rgba[0], rgba[1], rgba[2]);
     SDL_SetTextureAlphaMod(g->t, rgba[3]);
-    SDL_FRect d = {floorf(x), floorf(y), g->n, g->n};
-    if (k != 1) { d.x = roundf(d.x * k); d.y = roundf(d.y * k); }
+    SDL_FRect d = {floorf(x), floorf(y), g->n, g->h};
+    if (code & LETRA_LIBRE) {   // cada una con su ancho: la pluma cae entre píxeles
+        d.x = roundf(x * k) + g->ox;
+        d.y = roundf(y * k) + g->oy;
+    } else if (k != 1) { d.x = roundf(d.x * k); d.y = roundf(d.y * k); }
     SDL_RenderTexture(ren, g->t, NULL, &d);
 }
 
@@ -368,8 +391,24 @@ static void draw_cell(int code, float x, float y, float scale, float k, float al
 }
 
 // FUN_0040e6f0: una línea Shift-JIS con la fuente del juego (avance `adv` px por byte)
+typedef struct { float x, y, scale, k, tope; const uint8_t *rgba; } Trazo;
+static void trazar(void *u, const Puesta *p)
+{
+    const Trazo *t = u;
+    if (p->y > t->tope) return;
+    draw_cell_rgba(p->cod, t->x + p->x, t->y + p->y, t->scale, t->k, t->rgba);
+}
+
 void draw_sjis_line(const char *sjis, float x, float y, float scale, float adv, const uint8_t rgba[4])
 {
+    if (cad_libre(sjis)) {   // un texto de un mod
+        float w = componer_ancho(sjis, scale);
+        Trazo t = {x, y, scale, nitido_texto(x, y - 6, w + FONT_CELL * scale, FONT_CELL * scale + 14), 1e6f, rgba};
+        Pluma p = {0};
+        componer(sjis, &(Caja){.e = scale, .alto = 36}, &p, trazar, &t);
+        nitido_texto_fin();
+        return;
+    }
     const uint8_t *p = (const uint8_t *)sjis;
     float k = nitido_texto(x, y, (float)strlen(sjis) * adv + FONT_CELL * scale, FONT_CELL * scale);
     while (*p) {
@@ -392,6 +431,12 @@ void draw_sjis_box(const char *sjis, float x, float y, float w, float h, float s
     const uint8_t *p = (const uint8_t *)sjis;
     float cx = x, cy = y;
     float k = nitido_texto(x, y, w, h);
+    if (cad_libre(sjis)) {
+        Trazo t = {x, y, scale, k, h - lh * 0.5f, rgba};
+        Pluma pl = {0};
+        componer(sjis, &(Caja){.ancho = w, .e = scale, .alto = lh}, &pl, trazar, &t);
+        p = (const uint8_t *)"";
+    }
     while (*p && cy + lh * 0.5f <= y + h) {
         if (p[0] == '%' && (p[1] == 'N' || p[1] == 'n')) {
             p += 2;
@@ -497,14 +542,40 @@ int choice_y0(int nopt)
     return y0 < 0x18 ? 0x18 : y0;
 }
 
+// Con la letra agrandada (letras.h) las filas son más altas, alrededor del mismo centro; el paso no cambia
+static float choice_alto(void) { return 48.0f + (float)(letras_tam() - 100) * 0.36f; }
+
+void draw_choice(const Vm *vm, int i, int id, const uint8_t rgba[4])
+{
+    const Choice *c = &vm->choice;
+    const char *s = c->sjis[i];
+    float by = (float)(choice_y0(c->nopt) + i * 72);
+    int propia = letras_tam() > 100;
+    for (int k = 0; k < c->nopt; k++) propia |= cad_libre(c->sjis[k]);
+    if (!propia) {
+        sheet_quad(&sys0, id, 0, by, 1, 0, NULL);
+        float tx = 640.0f - (float)(strlen(s) * 18 / 2);
+        draw_sjis_line(s, tx, by + 4, 0.85714287f, 18.0f, rgba);
+        return;
+    }
+    // el mayor tamaño con el que entran todas en una fila de 960
+    float ancho = 1, t = (float)letras_tam() / 100;
+    for (int k = 0; k < c->nopt; k++) ancho = fmaxf(ancho, componer_ancho(c->sjis[k], 0.85714287f));
+    if (ancho * t > 928) t = 928 / ancho;
+    float h = choice_alto();
+    sheet_quad_alto(&sys0, id, 0, by + 24 - h / 2, h);
+    draw_sjis_line(s, 640.0f - componer_ancho(s, 0.85714287f * t) / 2, by + 24.5f - 20.5f * t, 0.85714287f * t, 18.0f * t, rgba);
+}
+
 // Hitboxes de elecciones (0x430a30.c:1675): x=160, w=960, h=48, paso 72
 int choice_hit(int nopt, float mx, float my)
 {
+    float mas = (choice_alto() - 48.0f) / 2;
     if (mx < 160.0f || mx >= 160.0f + 960.0f || nopt <= 0) return -1;
     int y0 = choice_y0(nopt);
     for (int i = 0; i < nopt; i++) {
         float by = (float)(y0 + i * 72);
-        if (my >= by && my < by + 48.0f) return i;
+        if (my >= by - mas && my < by + 48.0f + mas) return i;
     }
     return -1;
 }
@@ -520,6 +591,7 @@ void draw_glyphs(Vm *vm)
         x1 = fmaxf(x1, g->x + FONT_CELL * g->scale);
         y1 = fmaxf(y1, g->y + FONT_CELL * g->scale);
     }
+    if (vm->pag[0].utf8 || vm->pag[1].utf8) { x0 -= 8; y0 -= 24; x1 += 32; y1 += 16; }   // las que asoman de la celda
     if (x1 <= x0) return;
     float k = nitido_texto(x0, y0, x1 - x0, y1 - y0);
     for (int i = 0; i < vm->nglyph; i++) {

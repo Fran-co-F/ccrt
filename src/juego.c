@@ -5,10 +5,12 @@
 #include <string.h>
 
 #include "app.h"
+#include "cadena.h"
 #include "exe.h"
 #include "fx.h"
 #include "movie.h"
 #include "nitido.h"
+#include "pagina.h"
 #include "pruebas.h"
 #include "render.h"
 #include "save.h"
@@ -23,9 +25,30 @@ static void dib_menu(App *a)
 /* Salida a Yomitan (opción de ccrt): cuando la página queda esperando el clic se manda lo que se agregó
  * desde la última vez (op 47 puede seguir la misma página después de un clic). No durante el salto ni
  * la reproducción del historial. Los saltos de línea del guion se sacan: en japonés cortan la frase. */
-// Shift-JIS del juego (%N = salto) a UTF-8 de una sola línea
+// Shift-JIS del juego (%N = salto) a UTF-8 de una sola línea. En los textos de un mod el salto entre dos palabras
+// de una escritura con espacios pasa a ser uno.
 static void a_utf8_sin_saltos(const char *sjis, char *o, size_t cap)
 {
+    if (cad_libre(sjis)) {
+        Cadena c = cad_abrir(sjis);
+        CadLetra l;
+        size_t n = 0;
+        uint32_t antes = 0;
+        bool salto = false;
+        while (cad_letra(&c, &l)) {
+            if (l.u == '\n' || l.u == '\r') { salto = true; continue; }
+            char b[5] = " ";
+            bool junta = salto && antes && !cad_espacio(antes) && !cad_espacio(l.u) && cad_con_espacios(antes) && cad_con_espacios(l.u);
+            size_t k = cad_poner(b + junta, l.u) + junta;
+            if (n + k >= cap) break;
+            memcpy(o + n, b, k);
+            n += k;
+            antes = l.u;
+            salto = false;
+        }
+        o[n] = 0;
+        return;
+    }
     char u[VM_TEXT_MAX * 3];
     vm_sjis_to_utf8(sjis, u, sizeof u);
     size_t j = 0;
@@ -47,12 +70,8 @@ static void texto_para_yomitan(App *a)
     if (m != marca || n < n_env || strncmp(cur, enviado, n_env)) n_env = 0;
     marca = m;
     if (n <= n_env) return;
-    char u[VM_TEXT_MAX * 3], limpio[VM_TEXT_MAX * 3];
-    vm_sjis_to_utf8(cur + n_env, u, sizeof u);
-    size_t j = 0;
-    for (size_t i = 0; u[i] && j + 1 < sizeof limpio; i++)
-        if (u[i] != '\n' && u[i] != '\r') limpio[j++] = u[i];
-    limpio[j] = 0;
+    char limpio[VM_TEXT_MAX * 3];
+    a_utf8_sin_saltos(cur + n_env, limpio, sizeof limpio);
     memcpy(enviado, cur, n + 1);
     n_env = n;
     char habl[512] = "", pag[VM_TEXT_MAX * 3];
@@ -412,6 +431,7 @@ void juego_cuadro_resto(App *a, Entrada *in)
         a->vm.sd_dirty = 0;
     }
     if (a->vm.sd_dirty) { sd_flush(); a->vm.sd_dirty = 0; }
+    pagina_revisar(&a->vm);
     fx_emit(&a->vm);
     snd_update();
 
@@ -444,18 +464,14 @@ void juego_cuadro_resto(App *a, Entrada *in)
     // Capas sobre 0x2e (0x2f y 0x31 en cc.exe): elecciones, cursor, título de escena, Q-SAVE, AUTO/SKIP, fundido
     if (a->vm.wait == W_CHOICE) {
         // FUN_00430a30 (0x430c20) + FUN_0040ec70 (sys0 tex 66/67/20067) + FUN_004260a0 (texto centrado)
-        int y0 = choice_y0(a->vm.choice.nopt);
         int color_seen = sd_rd32(a->sd + SD_CHOICE_COLOR) == 1;
         for (int i = 0; i < a->vm.choice.nopt; i++) {
-            int by = y0 + i * 72;
             int id = (in->ui.held && a->hover == i) ? 20067 : (a->hover == i ? 67 : 66);
-            sheet_quad(&sys0, id, 0, (float)by, 1, 0, NULL);
             int seen = color_seen && vm_choice_seen(&a->vm, i);
             uint8_t br = (i == a->hover) ? 255 : 128;
             uint8_t gb = seen ? (uint8_t)(br / 2) : br;
             uint8_t col[4] = {br, gb, gb, 255};
-            float tx = 640.0f - (float)(strlen(a->vm.choice.sjis[i]) * 18 / 2);
-            draw_sjis_line(a->vm.choice.sjis[i], tx, (float)(by + 4), 0.85714287f, 18.0f, col);
+            draw_choice(&a->vm, i, id, col);
         }
     }
     if (a->vm.wait == W_CLICK && !a->auto_mode && !a->skip_mode) {

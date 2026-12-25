@@ -1,5 +1,8 @@
 #include "backlog.h"
+#include "cadena.h"
+#include "componer.h"
 #include "exe.h"
+#include "fuentes.h"
 #include "save.h"
 #include "snd.h"
 #include <math.h>
@@ -14,10 +17,54 @@
 
 static int is_lead(uint8_t c) { return (c >= 0x81 && c <= 0x9f) || (c >= 0xe0 && c <= 0xfc); }
 
+// Un texto con UTF-8, al ancho de 60 bytes: componer.c dice en qué renglón cae cada letra
+typedef struct { int n, r; float alto; uint8_t *renglon; int cap; } EnRenglon;
+static void anotar(void *u, const Puesta *p)
+{
+    EnRenglon *e = u;
+    int r = (int)(p->y / e->alto + 0.5f);
+    for (; e->n <= p->n && e->n < e->cap; e->n++) e->renglon[e->n] = (uint8_t)(r > 255 ? 255 : r);
+}
+
+static int wrap_libre(const char *s, char out[][sizeof((BlLine *)0)->sjis], int max_out)
+{
+    static uint8_t renglon[4096];
+    EnRenglon e = {.alto = 10, .renglon = renglon, .cap = sizeof renglon};
+    Pluma p = {0};
+    componer(s, &(Caja){.ancho = 60 * 18, .e = 0.85714287f, .alto = 10}, &p, anotar, &e);
+    Cadena c = cad_abrir(s);
+    CadLetra l;
+    int n = 0, k = 0, r = -1;
+    size_t len = 0;
+    bool utf8 = false;
+    while (cad_letra(&c, &l) && n <= max_out) {
+        if (l.u == '\n') continue;
+        bool cuenta = !(l.utf8 && cad_marca(l.u)) && !cad_invisible(l.u);
+        int de = cuenta && k < e.n ? renglon[k] : r < 0 ? 0 : r;
+        k += cuenta;
+        if (de != r) {
+            if (r >= 0 && len) { cad_cerrar(out[n++], sizeof out[0]); }
+            if (n == max_out) return n;
+            r = de;
+            len = 0;
+            utf8 = false;
+        }
+        if (len + l.n + 3 >= sizeof out[0]) continue;
+        if (l.utf8 != utf8) { out[n][len++] = (char)CAD_MARCA; utf8 = l.utf8; }
+        memcpy(out[n] + len, l.b, l.n);
+        len += l.n;
+        out[n][len] = 0;
+    }
+    if (len && n < max_out) cad_cerrar(out[n++], sizeof out[0]);
+    if (!n && max_out > 0) out[0][0] = 0;
+    return n;
+}
+
 // Parte una entrada Shift-JIS en líneas de hasta 60 bytes (30 caracteres de ancho completo),
 // respetando "%N" y caracteres de 2 bytes (FUN_0040df50).
-static int wrap_entry(const char *sjis, char out[][96], int max_out)
+static int wrap_entry(const char *sjis, char out[][sizeof((BlLine *)0)->sjis], int max_out)
 {
+    if (cad_libre(sjis)) return wrap_libre(sjis, out, max_out);
     int n = 0;
     const uint8_t *p = (const uint8_t *)sjis;
     while (*p && n < max_out) {
@@ -61,7 +108,7 @@ void backlog_open(Backlog *bl, const Vm *vm)
     const char *scene_fmt = exe_str(STR_SCENE_FMT);
     if (!scene_fmt) scene_fmt = "SCENE:%s";
 
-    char wrapped[32][96];
+    static char wrapped[32][sizeof((BlLine *)0)->sjis];
     char formatted[600];
     for (int k = 0; k < vm->log_n && bl->nlines < BL_MAX_LINES; k++) {
         int idx = (vm->log_head + vm->log_n - 1 - k + VM_LOG) % VM_LOG;

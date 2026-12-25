@@ -74,9 +74,7 @@ static float cell_nib(int cx, int cy, int lx, int ly, int plane)
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
 #endif
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_STATIC
-#include "ext/stb_truetype.h"
+#include "ext/stb_truetype.h"   // la implementación, en fuentes.c
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
@@ -263,6 +261,17 @@ int font_render_k(int i, float scale, float k, uint8_t *rgba, int max)
             o[3] = (uint8_t)lroundf(al * 255);
         }
     return n;
+}
+
+int font_tiene(int i)
+{
+    if (!lin || i < 0) return 0;
+    int cell = i / 4, cols = fw / FONT_CELL, cx = cell % cols * FONT_CELL, cy = cell / cols * FONT_CELL;
+    if (cy + FONT_CELL > fh) return 0;
+    for (int y = 0; y < FONT_CELL; y++)
+        for (int x = 0; x < FONT_CELL; x++)
+            if (cell_nib(cx, cy, x, y, i % 4) > 0) return 1;
+    return 0;
 }
 
 int font_index(uint32_t cp)

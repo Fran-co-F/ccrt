@@ -15,6 +15,7 @@
 #include "escala.h"
 #include "exe.h"
 #include "font.h"
+#include "fuentes.h"
 #include "fx.h"
 #include "letras.h"
 #include "mods.h"
@@ -357,7 +358,7 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
 
     mods_archivo(data, "font48.xtx", path, sizeof path);
     if (font_load(path)) fprintf(stderr, "no pude cargar %s\n", path);
-    {   // mods: caracteres fuera de Shift-JIS (gaiji.txt de tools/ccscript.py) y la fuente para dibujarlos
+    {   // mods: las fuentes de sus textos en UTF-8 (fuentes.h) y los caracteres de un gaiji.txt de antes
         char gj[1200], tt[1200];
         mods_archivo(data, "gaiji.txt", gj, sizeof gj);
         const char *fuente = NULL;
@@ -366,6 +367,15 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
             mods_archivo(data, nombres[i], tt, sizeof tt);
             if (plat_existe(tt)) fuente = tt;
         }
+        if (fuente) fuentes_mod(fuente);
+        static const char *const respaldo[] = {"respaldo.ttf", "respaldo.otf", "respaldo.ttc"};
+        for (int i = 0; i < 3; i++) {
+            char rr[1200];
+            mods_archivo(data, respaldo[i], rr, sizeof rr);
+            fuentes_respaldo(rr);
+        }
+        const char *propia = conf_get("fuente_respaldo", "");
+        if (*propia && !fuentes_respaldo(propia)) fprintf(stderr, "no pude abrir fuente_respaldo: %s\n", propia);
         int ng = font_gaiji_load(gj, fuente);
         if (ng) fprintf(stderr, "gaiji: %d caracteres%s\n", ng, fuente ? "" : " (sin font.ttf: no se dibujan)");
     }

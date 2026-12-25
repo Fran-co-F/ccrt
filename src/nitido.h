@@ -8,6 +8,15 @@
  * El orden de siempre se respeta: lo que se dibuja encima de una letra va primero a `sobre` (1280x720) y de
  * ahí a la hoja, solo donde hay letra, y a la imagen. Los fundidos mezclan también las hojas.
  *
+ * Para quien dibuje algo nuevo en un lienzo (un menú, un botón, un rectángulo):
+ *   - nitido_imagen(x, y, w, h) justo antes de cada SDL_Render*, con lo que va a cubrir. sheet_quad y los demás de
+ *     ui.c ya lo hacen. Sin eso, las letras de abajo quedan encima de lo nuevo.
+ *   - No guardar el destino ni cambiarlo a mano entre medio: nitido_imagen y nitido_texto lo cambian. Una textura
+ *     propia que no es un lienzo se dibuja aparte y se copia con nitido_imagen.
+ *   - El recorte, con ui_clip/ui_unclip (o nitido_recorte), no con SDL_SetRenderClipRect.
+ *   - El texto, con las funciones de render.h (draw_sjis_line, menu_text...), que ya van a la hoja.
+ *   - Leer la pantalla, con nitido_leer, y mezclar dos cuadros, con nitido_mezclar.
+ *
  * Con la opción apagada, con la ventana en 1280x720 o menos, o con un renderer sin mezclas propias (el de
  * software), nada de esto actúa: todas las funciones vuelven sin hacer nada y el dibujo es el de siempre. */
 #pragma once

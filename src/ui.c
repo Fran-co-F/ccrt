@@ -155,10 +155,11 @@ void ui_sobre_letras(const SDL_Vertex *v, int n)
     nitido_imagen(x0, y0, x1 - x0, y1 - y0);
 }
 
-void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb)
+// La textura de ese id (con su variante de color) y su índice en la hoja; NULL si no hay
+static SDL_Texture *de_id(Sheet *s, int id, int *cual)
 {
     int k = id >= 30000 ? id - 30000 : id >= 20000 ? id - 20000 : id >= 10000 ? id - 10000 : id;
-    if (k < 0 || k >= s->n || !s->tex[k]) return;
+    if (k < 0 || k >= s->n || !s->tex[k]) return NULL;
     SDL_Texture *t = s->tex[k];
     if (id >= 30000) {
         if (!s->gray[k]) s->gray[k] = hsl_variant(s, k, 0, -1, -0.5f);
@@ -170,6 +171,30 @@ void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, cons
         if (!s->dim[k]) s->dim[k] = hsl_variant(s, k, 0, 0, -0.2f);
         t = s->dim[k];
     }
+    *cual = k;
+    return t;
+}
+
+void sheet_quad_alto(Sheet *s, int id, float x, float y, float h)
+{
+    int k;
+    SDL_Texture *t = de_id(s, id, &k);
+    if (!t) return;
+    const float w = s->w[k], alto = s->h[k], b = 8;
+    const float py[4] = {0, b, h - b, h}, ty[4] = {0, b, alto - b, alto};
+    nitido_imagen(x, y, w, h);
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < 3; i++) {
+        SDL_FRect de = {0, ty[i], w, ty[i + 1] - ty[i]}, a = {x + D3D_OFS, y + py[i] + D3D_OFS, w, py[i + 1] - py[i]};
+        SDL_RenderTexture(ren, t, &de, &a);
+    }
+}
+
+void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb)
+{
+    int k;
+    SDL_Texture *t = de_id(s, id, &k);
+    if (!t) return;
     float w = s->w[k], h = s->h[k], cx = x + w / 2, cy = y + h / 2;
     float c = cosf(ang), sn = sinf(ang);
     SDL_FColor col = {1, 1, 1, 1};
