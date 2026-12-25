@@ -33,7 +33,7 @@ static char aviso[128];
 
 /* ---- shaders de mpv ---- */
 
-#define MAX_BIND 8
+#define MAX_BIND 16   // el máximo de SDL por etapa; Anime4K VL usa 14
 #define MAX_PASES 64
 
 typedef struct {
@@ -75,7 +75,7 @@ static const char *PREAMBULO =
     "layout(location = 0) in vec4 ccrt_color;\n"
     "layout(location = 1) in vec2 ccrt_uv;\n"
     "layout(location = 0) out vec4 ccrt_out;\n"
-    "layout(set = 3, binding = 0, std140) uniform ccrt_u { vec4 ccrt_tam[" "8" "]; vec4 ccrt_extra; };\n"
+    "layout(set = 3, binding = 0, std140) uniform ccrt_u { vec4 ccrt_tam[16]; vec4 ccrt_extra; };\n"
     "#define target_size (ccrt_extra.xy)\n"
     "#define frame int(ccrt_extra.z)\n"
     "#define random (ccrt_extra.w)\n";
@@ -356,7 +356,7 @@ static void desarmar(void)
     resultado = NULL;
 }
 
-typedef struct { float tam[8][4]; float extra[4]; } Uniformes;
+typedef struct { float tam[MAX_BIND][4]; float extra[4]; } Uniformes;
 
 static int armar(SDL_Renderer *ren, SDL_Texture *src, int out_w, int out_h)
 {
