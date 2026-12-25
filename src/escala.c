@@ -622,6 +622,10 @@ void escala_final(SDL_Renderer *ren, SDL_Texture *t)
         SDL_RenderTexture(ren, t, NULL, NULL);
     }
     SDL_SetTextureScaleMode(t, sm);
+}
+
+void escala_aviso(SDL_Renderer *ren)
+{
     if (aviso_hasta && SDL_GetTicks() < aviso_hasta) {
         float sx, sy;
         SDL_GetRenderScale(ren, &sx, &sy);

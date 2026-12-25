@@ -10,7 +10,9 @@ SDL_Renderer *escala_crear_renderer(SDL_Window *win);
 void escala_init(SDL_Renderer *ren);
 // Corre los pases del filtro sobre src (antes de pasar a la ventana) y devuelve la textura a mostrar.
 SDL_Texture *escala_procesar(SDL_Renderer *ren, SDL_Texture *src);
-// Dibuja lo que devolvió escala_procesar en la ventana (destino actual = NULL) y el aviso si hay.
+// Dibuja lo que devolvió escala_procesar en la ventana (destino actual = NULL).
 void escala_final(SDL_Renderer *ren, SDL_Texture *t);
+// El aviso del cambio de filtro, si hay, encima de todo.
+void escala_aviso(SDL_Renderer *ren);
 // Pasa al filtro siguiente (dir 1) o anterior (-1), lo guarda en la configuración y muestra un aviso.
 void escala_ciclar(int dir);

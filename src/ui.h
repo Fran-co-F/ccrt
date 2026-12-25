@@ -28,5 +28,7 @@ void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, cons
 void ui_fade_rgb(uint8_t r, uint8_t g, uint8_t b, int alpha);
 void ui_fade(int alpha);
 void ui_rect_rgba(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+// Antes de dibujar esos vértices: si caen sobre letras, el texto nítido tiene que saberlo (nitido.h)
+void ui_sobre_letras(const SDL_Vertex *v, int n);
 void ui_clip(int x, int y, int w, int h);
 void ui_unclip(void);

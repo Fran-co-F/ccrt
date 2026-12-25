@@ -95,6 +95,7 @@ the original) and a sound effect fade that is off by 1 for the same reason.
 | `src/snd.c`, `src/movie.c` | sound (HCA through libavcodec) and videos |
 | `src/ui.c`, `font.c`, `img.c`, `arc.c`, `exe.c` | system textures, font, xtx images, CPK/LZSS, tables read from `cc.exe` |
 | `src/pruebas.c` | everything that is only for tests (screenshots, dumps, routes) |
+| `src/letras.c`, `src/nitido.c` | extra: the options of the letters (`letras.h`) and drawing them at the window's resolution, apart from the picture. **Anything that draws over text calls `nitido_imagen` first** (`sheet_quad`, `ui_rect_rgba` and the like already do), and frames start with `nitido_lienzo` |
 | `src/escala.c`, `shaders/` | extra: final scaling filter (linear, nearest, bicubic, mpv shaders such as Anime4K) with SDL's `gpu` renderer |
 | `src/texthooker.c` | extra: each line to a local WebSocket (plain text for Yomitan / texthooker-ui; JSON with voice and screenshot for yomiocr, see `docs/protocol.md`) and to the clipboard |
 | `src/conf.c` | extra: `ccrt.ini` with the options the original doesn't have |

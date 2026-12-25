@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 
+#include "nitido.h"
 #include "render.h"
 #include "snd.h"
 
@@ -137,7 +138,7 @@ void pruebas_ruta_registro(Pruebas *p, Vm *vm)
 
 static void guardar_captura(Pruebas *p, const char *prefijo, int verbose_vm, Vm *vm)
 {
-    SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
+    SDL_Surface *sf = nitido_leer(frame_tex);
     if (!sf) return;
     char fn[1200];
     snprintf(fn, sizeof fn, "%s/%s%04d.bmp", p->shots, prefijo, p->nshot++);

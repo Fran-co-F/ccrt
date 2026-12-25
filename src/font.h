@@ -13,3 +13,6 @@ int font_gaiji_load(const char *gaiji_txt, const char *ttf);
 int font_index(uint32_t cp);
 // Glifo ya escalado como en el original (ver font.c). Devuelve el lado en píxeles (rgba = lado*lado*4).
 int font_render(int index, float scale, uint8_t *rgba, int max);
+// El mismo glifo dibujado k veces más grande (texto nítido, nitido.h): las mismas celdas, el mismo muestreo
+// bilineal y el mismo shader, evaluados en los píxeles de la ventana. Con k = 1 es font_render.
+int font_render_k(int index, float scale, float k, uint8_t *rgba, int max);

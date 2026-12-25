@@ -37,5 +37,5 @@ void trans_free(Trans *tr);
 void trans_reset(Trans *tr);
 // Captura `screen` en `old` (modos 2/3/4/6 de FUN_0040c9f0); `freeze` = 1 para modos 3/6/7, 0 para 2/4.
 void trans_capture(Trans *tr, SDL_Texture *screen, int freeze);
-// Dibuja el resultado final (capa 0x2e) sobre el destino actual (NULL).
+// Dibuja el resultado final (capa 0x2e) sobre el destino actual.
 void trans_render(Trans *tr, SDL_Texture *screen, int active, int effect, int t, int n, int mask_img);

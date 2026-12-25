@@ -217,7 +217,9 @@ static float gaiji_nib(int lx, int ly)
     return gaiji_celda[ly * FONT_CELL + lx];
 }
 
-int font_render(int i, float scale, uint8_t *rgba, int max)
+int font_render(int i, float scale, uint8_t *rgba, int max) { return font_render_k(i, scale, 1, rgba, max); }
+
+int font_render_k(int i, float scale, float k, uint8_t *rgba, int max)
 {
     int es_gaiji = 0;
     // un byte 0xA1-0xDF: glyph_code (vm.c) da 0x2ad + byte; dos bytes fuera de font48: los de usuario
@@ -239,11 +241,13 @@ int font_render(int i, float scale, uint8_t *rgba, int max)
     int cx = (cell % cols) * FONT_CELL, cy = (cell / cols) * FONT_CELL;
     if (!es_gaiji && cy + FONT_CELL > fh) return 0;
     float W = FONT_CELL * scale;
-    int n = (int)ceilf(W);
+    int n = (int)ceilf(k == 1 ? W : (W + 0.5f) * k);
     if (n > max) n = max;
     for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++) {
-            float u = x / W * FONT_CELL - 0.5f, v = y / W * FONT_CELL - 0.5f;
+            // k > 1: el píxel x de la ventana cae en (x + 0.5) / k - 0.5 de los de 1280x720 (centros de D3D9)
+            float px = k == 1 ? x : (x + 0.5f) / k - 0.5f, py = k == 1 ? y : (y + 0.5f) / k - 0.5f;
+            float u = px / W * FONT_CELL - 0.5f, v = py / W * FONT_CELL - 0.5f;
             int x0 = (int)floorf(u), y0 = (int)floorf(v);
             float fx = u - x0, fy = v - y0;
             float a = es_gaiji ?

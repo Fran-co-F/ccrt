@@ -11,6 +11,7 @@
 #include "escala.h"
 #include "fx.h"
 #include "font.h"
+#include "nitido.h"
 #include "img.h"
 #include "save.h"
 #include "snd.h"
@@ -151,6 +152,7 @@ static void draw_quad_xf(SDL_Texture *t, float w, float h, float dx, float dy, c
         v[i].tex_coord.y = py[i] / h;
     }
     int idx[6] = {0, 1, 2, 0, 2, 3};
+    ui_sobre_letras(v, 4);
     SDL_SetTextureBlendMode(t, s->blend == 1 ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(ren, t, v, 4, idx, 6);
 }
@@ -195,6 +197,7 @@ void draw_slot_thumb(const uint8_t *slot, int x, int y, int w, int h)
     }
     ui_clip(x, y, w, h);
     SDL_FRect bg = {(float)x, (float)y, (float)w, (float)h};
+    nitido_imagen(bg.x, bg.y, bg.w, bg.h);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderFillRect(ren, &bg);
@@ -291,29 +294,41 @@ void scene_anim_logic(Vm *vm)
 
 /* ---- texto ---- */
 
-typedef struct { int code; float scale; SDL_Texture *t; int n; } Glyph;
+typedef struct { int code; float scale, k; SDL_Texture *t; int n; } Glyph;
 #define GLYPHS 8192
+#define GLYPHS_PIXELES (24 << 20)   // 96 MB: con el texto nítido a 4K cada uno ocupa hasta diez veces más
 static Glyph glyphs[GLYPHS];
 static int nglyphs_cached;
+static size_t glyphs_pixeles;
 
 void glyphs_clear_cache(void)
 {
     for (int i = 0; i < GLYPHS; i++)
         if (glyphs[i].t) { SDL_DestroyTexture(glyphs[i].t); glyphs[i].t = NULL; }
     nglyphs_cached = 0;
+    glyphs_pixeles = 0;
 }
 
-static Glyph *glyph_get(int code, float scale)
+static Glyph *glyph_get(int code, float scale, float k)
 {
     if (code < 0) return NULL;
-    if (nglyphs_cached >= GLYPHS * 3 / 4) glyphs_clear_cache();
-    unsigned h = ((unsigned)code * 2654435761u ^ (unsigned)(scale * 4096)) % GLYPHS;
+    if (nglyphs_cached >= GLYPHS * 3 / 4 || glyphs_pixeles > GLYPHS_PIXELES) glyphs_clear_cache();
+    unsigned h = ((unsigned)code * 2654435761u ^ (unsigned)(scale * k * 4096)) % GLYPHS;
     for (int i = 0; i < GLYPHS; i++) {
         Glyph *g = &glyphs[(h + i) % GLYPHS];
-        if (g->t && g->code == code && g->scale == scale) return g;
+        if (g->t && g->code == code && g->scale == scale && g->k == k) return g;
         if (g->t) continue;
-        static uint8_t px[128 * 128 * 4];
-        int n = font_render(code, scale, px, 128);
+        static uint8_t *px;
+        static int lado;
+        int max = (int)ceilf((FONT_CELL * scale + 1) * k) + 1;
+        if (max < 128) max = 128;
+        if (max > lado) {
+            uint8_t *q = realloc(px, (size_t)max * max * 4);
+            if (!q) return NULL;
+            px = q;
+            lado = max;
+        }
+        int n = font_render_k(code, scale, k, px, max);
         if (!n) return NULL;
         g->t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, n, n);
         SDL_UpdateTexture(g->t, NULL, px, n * 4);
@@ -321,7 +336,9 @@ static Glyph *glyph_get(int code, float scale)
         SDL_SetTextureScaleMode(g->t, SDL_SCALEMODE_NEAREST);
         g->code = code;
         g->scale = scale;
+        g->k = k;
         g->n = n;
+        glyphs_pixeles += (size_t)n * n;
         nglyphs_cached++;
         return g;
     }
@@ -329,38 +346,42 @@ static Glyph *glyph_get(int code, float scale)
 }
 
 // FUN_0040d9c0 / FUN_00418110: ya viene muestreado a la grilla de píxeles; se copia 1:1
-static void draw_cell_rgba(int code, float x, float y, float scale, const uint8_t rgba[4])
+// k: lo que devolvió nitido_texto (1 = en la imagen de 1280x720, como siempre)
+static void draw_cell_rgba(int code, float x, float y, float scale, float k, const uint8_t rgba[4])
 {
-    Glyph *g = glyph_get(code, scale);
+    Glyph *g = glyph_get(code, scale, k);
     if (!g) return;
     SDL_SetTextureColorMod(g->t, rgba[0], rgba[1], rgba[2]);
     SDL_SetTextureAlphaMod(g->t, rgba[3]);
     SDL_FRect d = {floorf(x), floorf(y), g->n, g->n};
+    if (k != 1) { d.x = roundf(d.x * k); d.y = roundf(d.y * k); }
     SDL_RenderTexture(ren, g->t, NULL, &d);
 }
 
-static void draw_cell(int code, float x, float y, float scale, float alpha)
+static void draw_cell(int code, float x, float y, float scale, float k, float alpha)
 {
     int a = (int)lroundf(alpha * 255.0f);
     if (a < 0) a = 0;
     if (a > 255) a = 255;
     uint8_t rgba[4] = {255, 255, 255, (uint8_t)a};
-    draw_cell_rgba(code, x, y, scale, rgba);
+    draw_cell_rgba(code, x, y, scale, k, rgba);
 }
 
 // FUN_0040e6f0: una línea Shift-JIS con la fuente del juego (avance `adv` px por byte)
 void draw_sjis_line(const char *sjis, float x, float y, float scale, float adv, const uint8_t rgba[4])
 {
     const uint8_t *p = (const uint8_t *)sjis;
+    float k = nitido_texto(x, y, (float)strlen(sjis) * adv + FONT_CELL * scale, FONT_CELL * scale);
     while (*p) {
         if (p[0] == '%' && (p[1] == 'N' || p[1] == 'n')) { p += 2; continue; }
         if (p[0] == '\n') { p++; continue; }
         int len;
         int code = vm_glyph_code(p, &len);
-        draw_cell_rgba(code, x, y, scale, rgba);
+        draw_cell_rgba(code, x, y, scale, k, rgba);
         x += len * adv;
         p += len;
     }
+    nitido_texto_fin();
 }
 
 // FUN_0040e7e0: caja de texto Shift-JIS con salto de línea automático y recorte
@@ -370,6 +391,7 @@ void draw_sjis_box(const char *sjis, float x, float y, float w, float h, float s
     ui_clip((int)floorf(x), (int)floorf(y), (int)ceilf(w), (int)ceilf(h));
     const uint8_t *p = (const uint8_t *)sjis;
     float cx = x, cy = y;
+    float k = nitido_texto(x, y, w, h);
     while (*p && cy + lh * 0.5f <= y + h) {
         if (p[0] == '%' && (p[1] == 'N' || p[1] == 'n')) {
             p += 2;
@@ -391,10 +413,11 @@ void draw_sjis_box(const char *sjis, float x, float y, float w, float h, float s
             cy += lh;
             if (cy + lh * 0.5f > y + h) break;
         }
-        draw_cell_rgba(code, cx, cy, scale, rgba);
+        draw_cell_rgba(code, cx, cy, scale, k, rgba);
         cx += cw;
         p += len;
     }
+    nitido_texto_fin();
     ui_unclip();
 }
 
@@ -427,6 +450,7 @@ void xf_grab(void)
     SDL_SetTextureBlendMode(frame_tex, SDL_BLENDMODE_NONE);
     SDL_RenderTexture(ren, frame_tex, NULL, NULL);
     SDL_SetRenderTarget(ren, prev);
+    nitido_copiar(xf_tex, frame_tex);
     xf_t = 0;
     xf_n = 16;
 }
@@ -434,19 +458,18 @@ void xf_grab(void)
 // Para el canal JSON del texthooker: la pantalla actual (sin el filtro de escalado)
 static SDL_Surface *leer_pantalla(void)
 {
-    SDL_Texture *prev = SDL_GetRenderTarget(ren);
-    SDL_SetRenderTarget(ren, frame_tex);
-    SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
-    SDL_SetRenderTarget(ren, prev);
-    return sf;
+    return nitido_leer(frame_tex);
 }
 
 void present(void)
 {
+    nitido_cerrar();
     texthooker_poll(leer_pantalla);
     if (xf_n) {   // FUN_0040bb70: la captura con alfa 255 - t * 255 / n encima de lo nuevo
+        uint8_t alfa = (uint8_t)(255 - xf_t * 255 / xf_n);
+        nitido_mezclar(frame_tex, frame_tex, xf_tex, alfa / 255.0f, NULL);
         SDL_SetTextureBlendMode(xf_tex, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureAlphaMod(xf_tex, (uint8_t)(255 - xf_t * 255 / xf_n));
+        SDL_SetTextureAlphaMod(xf_tex, alfa);
         SDL_RenderTexture(ren, xf_tex, NULL, NULL);
         if (++xf_t >= xf_n) xf_n = 0;
     }
@@ -455,6 +478,8 @@ void present(void)
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     escala_final(ren, fin);
+    nitido_presentar(frame_tex);
+    escala_aviso(ren);
     // pruebas: CCRT_VENTANA_SHOT=archivo.bmp guarda la ventana ya escalada en el cuadro CCRT_VENTANA_CUADRO
     static int n_present;
     const char *vs = getenv("CCRT_VENTANA_SHOT"), *vc = getenv("CCRT_VENTANA_CUADRO");
@@ -486,11 +511,23 @@ int choice_hit(int nopt, float mx, float my)
 
 void draw_glyphs(Vm *vm)
 {
+    float x0 = SW, y0 = SH, x1 = 0, y1 = 0;
     for (int i = 0; i < vm->nglyph; i++) {
         VmGlyph *g = &vm->glyph[i];
         if (g->delay || g->state == 3) continue;
-        draw_cell(g->code, g->x, g->y, g->scale, g->alpha / 128.0f);
+        x0 = fminf(x0, g->x);
+        y0 = fminf(y0, g->y);
+        x1 = fmaxf(x1, g->x + FONT_CELL * g->scale);
+        y1 = fmaxf(y1, g->y + FONT_CELL * g->scale);
     }
+    if (x1 <= x0) return;
+    float k = nitido_texto(x0, y0, x1 - x0, y1 - y0);
+    for (int i = 0; i < vm->nglyph; i++) {
+        VmGlyph *g = &vm->glyph[i];
+        if (g->delay || g->state == 3) continue;
+        draw_cell(g->code, g->x, g->y, g->scale, k, g->alpha / 128.0f);
+    }
+    nitido_texto_fin();
 }
 
 /* ---- gráficos de la interfaz (sys.cpk, archivo 0: texturas 0x67c25e0 + i*0x2c de cc.exe) ---- */

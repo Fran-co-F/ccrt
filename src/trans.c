@@ -1,6 +1,7 @@
 #include "azar.h"
 #include "trans.h"
 #include "img.h"
+#include "nitido.h"
 #include "ui.h"
 #include <math.h>
 #include <stdlib.h>
@@ -42,6 +43,7 @@ void trans_capture(Trans *tr, SDL_Texture *screen, int freeze)
     SDL_SetTextureBlendMode(screen, SDL_BLENDMODE_NONE);
     SDL_RenderTexture(tr->ren, screen, NULL, NULL);
     SDL_SetTextureBlendMode(screen, SDL_BLENDMODE_BLEND);
+    nitido_copiar(tr->old, screen);
     tr->frozen = freeze;
     tr->wipe_ready = 0;
     tr->shatter_ready = 0;
@@ -121,10 +123,11 @@ static int prepare_wipe(Trans *tr, int mask_img)
 //   v0.a = (255 - t*255/n) / 255; m' = inv ? 1 - m : m;
 //   suave (param_1=0): alfa = clamp(2*v0.a + m' - 1, 0, 1)
 //   duro  (param_1=1): alfa = (v0.a + m' >= 1) ? 1 : 0
-static void draw_wipe(Trans *tr, int effect, int t, int n, int mask_img)
+static void draw_wipe(Trans *tr, SDL_Texture *destino, SDL_Texture *screen, int effect, int t, int n, int mask_img)
 {
     if (!tr->wipe_ready && prepare_wipe(tr, mask_img)) {
         // Sin máscara válida: degradar a fundido cruzado
+        nitido_mezclar(destino, screen, tr->old, 1.0f - (float)t / n, NULL);
         SDL_SetTextureAlphaModFloat(tr->old, 1.0f - (float)t / n);
         SDL_RenderTexture(tr->ren, tr->old, NULL, NULL);
         return;
@@ -173,6 +176,7 @@ static void draw_wipe(Trans *tr, int effect, int t, int n, int mask_img)
         }
     }
     SDL_UnlockTexture(tr->wipe_tex);
+    nitido_mezclar(destino, screen, tr->old, 1, tr->wipe_tex);
     SDL_RenderTexture(tr->ren, tr->wipe_tex, NULL, NULL);
 }
 
@@ -207,6 +211,9 @@ static void draw_shatter(Trans *tr, int t, int n)
     SDL_Vertex v[3];
     SDL_FColor white = {1, 1, 1, 1};
     static const int idx[3] = {0, 1, 2};
+    // los pedazos se llevan las letras puestas; lo que tapan de la pantalla nueva, letras incluidas
+    SDL_Texture *old = nitido_completa(tr->old);
+    nitido_imagen(0, 0, TRANS_W, TRANS_H);
     for (int i = 0; i < SHATTER_N; i++) {
         const ShatterTri *q = &tr->tris[i];
         float ox = q->x0 + q->vx * (float)iv;
@@ -223,31 +230,36 @@ static void draw_shatter(Trans *tr, int t, int n)
             v[1] = (SDL_Vertex){{ox + 80.0f + D3D_OFS, oy + 80.0f + D3D_OFS}, white, {u1, v1}};
             v[2] = (SDL_Vertex){{ox + D3D_OFS, oy + 80.0f + D3D_OFS}, white, {u0, v1}};
         }
-        SDL_RenderGeometry(tr->ren, tr->old, v, 3, idx, 3);
+        SDL_RenderGeometry(tr->ren, old, v, 3, idx, 3);
     }
 }
 
 void trans_render(Trans *tr, SDL_Texture *screen, int active, int effect, int t, int n, int mask_img)
 {
+    SDL_Texture *destino = SDL_GetRenderTarget(tr->ren);
     if (!tr->frozen && !active) {
         SDL_RenderTexture(tr->ren, screen, NULL, NULL);
+        nitido_pasar(destino, screen);
         return;
     }
     if (active) {
         SDL_RenderTexture(tr->ren, screen, NULL, NULL);
         if (effect >= 41 && effect <= 60) {
-            draw_wipe(tr, effect, t, n, mask_img);
+            draw_wipe(tr, destino, screen, effect, t, n, mask_img);
         } else if (effect >= 5 && effect <= 7) {
+            nitido_pasar(destino, screen);
             draw_shatter(tr, t, n);
         } else if (effect >= 0 && effect <= 4) {
             float a = n > 0 ? 1.0f - (float)t / (float)n : 0.0f;
             if (a < 0.0f) a = 0.0f;
+            nitido_mezclar(destino, screen, tr->old, a, NULL);
             SDL_SetTextureAlphaModFloat(tr->old, a);
             SDL_RenderTexture(tr->ren, tr->old, NULL, NULL);
-        }
+        } else nitido_pasar(destino, screen);
         return;
     }
     // frozen (DAT_00500a20 == 1): muestra el cuadro congelado
+    nitido_copiar(destino, tr->old);
     SDL_SetTextureAlphaModFloat(tr->old, 1.0f);
     SDL_RenderTexture(tr->ren, tr->old, NULL, NULL);
 }

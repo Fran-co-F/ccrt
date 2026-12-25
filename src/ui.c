@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "nitido.h"
 #include "arc.h"
 #include "img.h"
 #include <math.h>
@@ -142,6 +143,18 @@ static SDL_Texture *hsl_variant(Sheet *s, int k, float hue, float sat, float lig
     return t;
 }
 
+void ui_sobre_letras(const SDL_Vertex *v, int n)
+{
+    float x0 = v[0].position.x, y0 = v[0].position.y, x1 = x0, y1 = y0;
+    for (int i = 1; i < n; i++) {
+        x0 = fminf(x0, v[i].position.x);
+        y0 = fminf(y0, v[i].position.y);
+        x1 = fmaxf(x1, v[i].position.x);
+        y1 = fmaxf(y1, v[i].position.y);
+    }
+    nitido_imagen(x0, y0, x1 - x0, y1 - y0);
+}
+
 void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb)
 {
     int k = id >= 30000 ? id - 30000 : id >= 20000 ? id - 20000 : id >= 10000 ? id - 10000 : id;
@@ -172,12 +185,14 @@ void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, cons
         v[i].tex_coord.y = py[i] / h;
     }
     int idx[6] = {0, 1, 2, 0, 2, 3};
+    ui_sobre_letras(v, 4);
     SDL_RenderGeometry(ren, t, v, 4, idx, 6);
 }
 
 void ui_fade_rgb(uint8_t r, uint8_t g, uint8_t b, int alpha)
 {
     if (alpha <= 0) return;
+    nitido_imagen(0, 0, 1280, 720);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, r, g, b, (uint8_t)(alpha > 255 ? 255 : alpha));
     SDL_RenderFillRect(ren, NULL);
@@ -191,6 +206,7 @@ void ui_fade(int alpha)
 void ui_rect_rgba(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     SDL_FRect rc = {x, y, w, h};
+    nitido_imagen(x, y, w, h);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, r, g, b, a);
     SDL_RenderFillRect(ren, &rc);
@@ -199,10 +215,10 @@ void ui_rect_rgba(float x, float y, float w, float h, uint8_t r, uint8_t g, uint
 void ui_clip(int x, int y, int w, int h)
 {
     SDL_Rect r = {x, y, w < 0 ? 0 : w, h < 0 ? 0 : h};
-    SDL_SetRenderClipRect(ren, &r);
+    nitido_recorte(&r);
 }
 
 void ui_unclip(void)
 {
-    SDL_SetRenderClipRect(ren, NULL);
+    nitido_recorte(NULL);
 }

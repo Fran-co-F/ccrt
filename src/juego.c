@@ -8,6 +8,7 @@
 #include "exe.h"
 #include "fx.h"
 #include "movie.h"
+#include "nitido.h"
 #include "pruebas.h"
 #include "render.h"
 #include "save.h"
@@ -415,9 +416,7 @@ void juego_cuadro_resto(App *a, Entrada *in)
     snd_update();
 
     // Escena (capas <= 0x2c) en `a->screen`
-    if (!p->nodraw) SDL_SetRenderTarget(ren, a->screen);
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    if (!p->nodraw) SDL_RenderClear(ren);
+    if (!p->nodraw) nitido_lienzo(a->screen);
     if (!p->nodraw) draw_scene(&a->vm);
     else scene_anim_logic(&a->vm);
     fx_step();
@@ -435,9 +434,7 @@ void juego_cuadro_resto(App *a, Entrada *in)
         else if (cmd == 5 || cmd == -1) trans_reset(&a->trans);
     }
 
-    if (!p->nodraw) SDL_SetRenderTarget(ren, frame_tex);
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    if (!p->nodraw) SDL_RenderClear(ren);
+    if (!p->nodraw) nitido_lienzo(frame_tex);
     if (a->trans.frozen && !a->vm.trans_active && a->vm.trans_t >= a->vm.trans_n && a->vm.trans_n) {
         trans_reset(&a->trans);
         a->vm.trans_n = 0;

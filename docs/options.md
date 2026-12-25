@@ -36,6 +36,29 @@ Numbers count frames (60 per second). With `-a` or `-f` gamepads aren't opened (
 | `-T n` | TITLE at frame `n` and "Yes" 30 frames later |
 | `-v` | prints every text line, the choices and unimplemented instructions. **Shows the story** |
 
+## Text
+
+These are not in the original. They live in `ccrt.ini` (`~/.config/ccrt/` on Linux), never in `savedata.bin`.
+
+| Key | Values | What it does |
+|---|---|---|
+| `texto_nitido` | `1` (default), `0` | draws the letters at the window's resolution |
+
+### Sharp text
+
+The game draws everything at 1280x720 and the finished frame goes through the scaling filter, letters included. With `texto_nitido=1` the
+picture still does, but the letters are drawn apart, at the real size of the window: the original's font, with its same cells of 48x48 pixels, its
+sampling and its shader, just evaluated on more pixels. Nothing moves: every letter stays in its place.
+
+- **At 1280x720 or less it does nothing**, and the frame is the same as without it, pixel for pixel.
+- The letters keep their place in the stack: menus, pictures and fades on top of them cover them, and transitions, the fade of the menus, save
+  thumbnails and texthooker screenshots treat them as part of the picture. In the falling pieces transition (`shatter`) the letters of the old
+  screen travel at 1280x720 in the pieces.
+- It covers all text: dialogue, names, choices, the history, saving, options.
+- The cells have 48 pixels, and a letter of the dialogue takes 41 at 1280x720: 82 at 1440p and 123 at 4K. So at 1440p there is more detail
+  to show than at 720p; beyond that the outlines are only smoother, not finer.
+- It needs a renderer with custom blend modes: all of SDL's except `software`, where the text is drawn as always.
+
 ## Passing options on each platform
 
 - **Linux and macOS**: `./ccrt -V 0 "/path/to/game"`, or `./ccrt.sh -V 0` with `tools/local.sh`.

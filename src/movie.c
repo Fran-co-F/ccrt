@@ -1,4 +1,5 @@
 #include "mods.h"
+#include "nitido.h"
 #include "movie.h"
 
 #include <libavcodec/avcodec.h>
@@ -230,9 +231,7 @@ static int paso(Movie *m)
     m->nframes++;
     // Antes se ponía el destino una sola vez: desde el segundo cuadro el video iba a la pantalla y
     // present() lo tapaba con frame_tex viejo (en negro). Medido con CCRT_VENTANA_SHOT.
-    SDL_SetRenderTarget(m->ren, m->destino);
-    SDL_SetRenderDrawColor(m->ren, 0, 0, 0, 255);
-    SDL_RenderClear(m->ren);
+    nitido_lienzo(m->destino);
     SDL_RenderTexture(m->ren, m->tex, NULL, NULL);
     int last = m->max_frames > 0 && m->nframes >= m->max_frames;
     if (last && m->shot) {
