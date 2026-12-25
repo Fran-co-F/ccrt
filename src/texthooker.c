@@ -27,6 +27,7 @@ typedef struct {
 } Cliente;
 
 static long long srv = -1;
+static int puerto_abierto;       // 0 = apagado
 static int portapapeles;
 static Cliente cli[MAX_CLIENTES];
 static char dir_archivos[512];   // capturas y voces para Anki
@@ -52,29 +53,85 @@ static void cerrar(Cliente *c)
     c->listo = c->json = c->n = 0;
 }
 
-void texthooker_init(void)
+static int leer_capturas(void)
 {
-    for (int i = 0; i < MAX_CLIENTES; i++) cli[i].fd = -1;
-    portapapeles = conf_get_int("portapapeles", 0);
-    int puerto = conf_get_int("texthooker", 6677);
-    // Pruebas sin ventana: apagado (no ocupar el puerto del que está jugando) salvo que se pida
-    const char *vd = SDL_GetCurrentVideoDriver();
-    if (vd && !strcmp(vd, "offscreen")) puerto = 0;
-    if (getenv("CCRT_TEXTHOOKER")) puerto = atoi(getenv("CCRT_TEXTHOOKER"));
-    if (puerto <= 0) return;
-    n_capt = conf_get_int("capturas_historial", 16);
-    if (n_capt < 0) n_capt = 0;
-    if (n_capt > MAX_CAPTURAS) n_capt = MAX_CAPTURAS;
+    int n = conf_get_int("capturas_historial", 16);
+    return n < 0 ? 0 : n > MAX_CAPTURAS ? MAX_CAPTURAS : n;
+}
+
+static int abrir(int puerto)
+{
+    if (puerto <= 0) return 0;
+    n_capt = leer_capturas();
     srv = red_escuchar(puerto);   // solo 127.0.0.1
     if (srv < 0) {
         fprintf(stderr, "texthooker: no pude abrir 127.0.0.1:%d: %s\n", puerto, red_error());
-        return;
+        return -1;
     }
+    puerto_abierto = puerto;
     snprintf(dir_archivos, sizeof dir_archivos, "%.500s", plat_dir_temp());
     size_t ld = strlen(dir_archivos);
     if (ld && dir_archivos[ld - 1] == '/') dir_archivos[ld - 1] = 0;
     fprintf(stderr, "texthooker: ws://127.0.0.1:%d (texto) y ws://127.0.0.1:%d/ccrt (JSON)\n", puerto, puerto);
+    return 0;
 }
+
+// Pruebas sin ventana: apagado (no ocupar el puerto del que está jugando) salvo que se pida
+static int sin_ventana(void)
+{
+    const char *vd = SDL_GetCurrentVideoDriver();
+    return vd && !strcmp(vd, "offscreen");
+}
+
+void texthooker_init(void)
+{
+    for (int i = 0; i < MAX_CLIENTES; i++) cli[i].fd = -1;
+    portapapeles = conf_get_int("portapapeles", 0);
+    const char *env = getenv("CCRT_TEXTHOOKER");
+    abrir(env ? atoi(env) : sin_ventana() ? 0 : conf_get_int("texthooker", TX_PUERTO));
+}
+
+// Las capturas más nuevas que entran en un anillo de n
+static void cambiar_capturas(int n)
+{
+    if (n == n_capt) return;
+    Captura queda[MAX_CAPTURAS] = {{0}};
+    int k = 0;
+    for (int i = 1; i <= n_capt; i++) {   // de la más nueva a la más vieja
+        Captura *c = &capt[(capt_sig - i + n_capt) % n_capt];
+        if (c->pagina && k < n) queda[k++] = *c;
+        else { free(c->pagina); SDL_DestroySurface(c->sf); }
+    }
+    memset(capt, 0, sizeof capt);
+    for (int i = 0; i < k; i++) capt[k - 1 - i] = queda[i];
+    n_capt = n;
+    capt_sig = n ? k % n : 0;
+    if (!n) { free(capt_pendiente); capt_pendiente = NULL; }
+}
+
+int texthooker_aplicar(void)
+{
+    portapapeles = conf_get_int("portapapeles", 0);
+    int puerto = conf_get_int("texthooker", TX_PUERTO);
+    const char *env = getenv("CCRT_TEXTHOOKER");
+    if (puerto > 0) puerto = env ? atoi(env) : sin_ventana() ? 0 : puerto;
+    if (puerto < 0) puerto = 0;
+    if (puerto == puerto_abierto) {
+        if (puerto) cambiar_capturas(leer_capturas());
+        return 0;
+    }
+    if (srv >= 0) {
+        for (int i = 0; i < MAX_CLIENTES; i++) if (cli[i].fd >= 0) cerrar(&cli[i]);
+        red_cerrar(srv);
+        srv = -1;
+        puerto_abierto = 0;
+        cambiar_capturas(0);
+        fprintf(stderr, "texthooker: cerrado\n");
+    }
+    return abrir(puerto);
+}
+
+int texthooker_puerto(void) { return puerto_abierto; }
 
 static void enviar(Cliente *c, const char *s)
 {
