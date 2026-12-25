@@ -2,7 +2,7 @@
 """El guion de CROSS†CHANNEL como un libreto: un lenguaje de escenas que se edita y se vuelve a armar (docs/script.md).
 
     tools/ccstory.py desarmar JUEGO carpeta/              # sn.bin -> carpeta/NNN.scene, una por escena, y names.txt
-    tools/ccstory.py armar carpeta/ JUEGO mods/10-mio/    # -> mods/10-mio/sn.bin (+ gaiji.txt si hace falta)
+    tools/ccstory.py armar carpeta/ JUEGO mods/10-mio/    # -> mods/10-mio/sn.bin
     tools/ccstory.py probar JUEGO                         # desarmar + armar = los mismos bytes; solo imprime números
 
 JUEGO es la carpeta del juego (la que tiene data/sn.bin) o un sn.bin. Para ver cada instrucción por separado está
@@ -1174,8 +1174,9 @@ class Lector:
                 if sc:
                     cuerpos.append((d, [(self.linea, base + 1, "goto " + m.group(3))]))
             t = leer_cadena(m.group(1))
-            if len(cc.fuente_a_texto(t, cc.Gaiji(set()), "")) > 255:
-                raise Error("una opción lleva hasta 255 bytes")
+            b = cc.fuente_a_texto(t, cc.Letras(), "")
+            if len(b) > (1000 if cc.MARCA in b else 255):
+                raise Error("una opción lleva hasta 255 bytes, o 1000 si tiene letras fuera de Shift-JIS")
             ops.append((self.n.leer_valor(m.group(2)) if m.group(2) else 1, None, 0xFFFF, d, t))
             i = j
         self.linea = cab
@@ -1691,10 +1692,9 @@ class Juego:
 
     def gaiji(self, f):
         """Con el gaiji.txt de un mod, sus códigos se leen como las letras que son."""
-        if not os.path.exists(f):
+        letras = cc.leer_gaiji(f)
+        if not letras:
             return
-        letras = {bytes.fromhex(m.group(1)): m.group(2)
-                  for l in leer_lineas(f) for m in [re.match(r"((?:[0-9A-Fa-f]{2}){1,2})=(.)", l)] if m}
 
         def con(a):
             if isinstance(a, bytes):
@@ -1826,7 +1826,7 @@ def leer_lineas(f):
 
 
 def armar(carpeta, juego, salida=None):
-    """-> (guion sin comprimir, avisos). Con salida, escribe sn.bin y gaiji.txt ahí."""
+    """-> (guion sin comprimir, avisos). Con salida, escribe sn.bin ahí."""
     j = juego if isinstance(juego, Juego) else Juego(juego)
     if not os.path.isdir(carpeta):
         raise Error("%s: no es una carpeta" % carpeta)
@@ -1860,15 +1860,16 @@ def armar(carpeta, juego, salida=None):
     if errores:
         raise Error("\n".join(errores[:30] + (["... y %d más" % (len(errores) - 30)] if len(errores) > 30 else [])))
     filas, movidas = heredar(j, leidas)
-    gaiji = cc.Gaiji(cc.medio_ancho_usado('"%s"' % t for e in leidas for x in e.sal if x.op >= 0
-                                          for a in x.args for t in ([a] if isinstance(a, Txt) else
-                                                                    [q[4] for q in a if len(q) == 5] if isinstance(a, list) else [])))
-    escenas = [a_ccscript(e, gaiji) for e in leidas]
+    letras = cc.Letras((t for e in leidas for x in e.sal if x.op >= 0 for a in x.args
+                        for t in ([a] if isinstance(a, Txt) else
+                                  [q[4] for q in a if len(q) == 5] if isinstance(a, list) else [])),
+                       bool(salida) and cc.con_fuente(salida))
+    escenas = [a_ccscript(e, letras) for e in leidas]
     datos = [b + cola_de(len(b), filas[k]) for k, b in enumerate(cc.codificar_escenas(escenas))]
     dec = cc.unir(datos + [b"".join(struct.pack("<4i", *f) for f in filas)])
     if salida:
-        cc.escribir(dec, gaiji, salida)
-    return dec, movidas, len(gaiji.cod)
+        cc.escribir(dec, letras, salida)
+    return dec, movidas, len(letras.afuera)
 
 
 def heredar(j, leidas):
@@ -1919,10 +1920,10 @@ def firma(lista, etq):
     return [(x.op, [d if isinstance(d, Pos) else etq[d] for d in destinos(x)]) for x in lista]
 
 
-def a_ccscript(e, gaiji):
+def a_ccscript(e, letras):
     """Una escena leída -> cc.Escena, con los errores en la línea del .scene."""
     r = cc.Escena.__new__(cc.Escena)
-    r.nombre, r.gaiji, r.items = e.archivo, gaiji, []
+    r.nombre, r.letras, r.items = e.archivo, letras, []
     por_lugar = collections.defaultdict(list)
     for t, i in e.etq.items():
         por_lugar[i].append(t)
@@ -1973,7 +1974,7 @@ def main(a):
         elif len(a) == 4 and a[0] == "armar":
             dec, movidas, ng = armar(a[1], a[2], a[3])
             print("%s: %d bytes sin comprimir%s" % (os.path.join(a[3], "sn.bin"), len(dec),
-                                                    ", %d caracteres en gaiji.txt" % ng if ng else ""))
+                                                    ", %d letras fuera de Shift-JIS (en UTF-8: solo para ccrt)" % ng if ng else ""))
             if movidas:
                 print("cambió la cantidad de instrucciones en las escenas %s: las partidas guardadas después de pasar por "
                       "ellas no cargan en el mismo lugar" % rangos(movidas))

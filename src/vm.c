@@ -8,9 +8,12 @@
 #include <time.h>
 
 #include "arc.h"
+#include "cadena.h"
+#include "componer.h"
 #include "cp932.h"
 #include "exe.h"
 #include "fx.h"
+#include "pagina.h"
 #include "plat.h"
 #include "save.h"
 #include "snd.h"
@@ -105,6 +108,20 @@ static const char *opstr(Vm *vm)
 
 void vm_sjis_to_utf8(const char *in, char *out, size_t outsz)
 {
+    if (cad_libre(in)) {   // un texto de un mod
+        Cadena c = cad_abrir(in);
+        CadLetra l;
+        size_t n = 0;
+        while (cad_letra(&c, &l)) {
+            char b[4];
+            size_t k = cad_poner(b, l.u);
+            if (n + k >= outsz) break;
+            memcpy(out + n, b, k);
+            n += k;
+        }
+        if (outsz) out[n] = 0;
+        return;
+    }
     char tmp[VM_TEXT_MAX];
     // %N = salto de línea
     size_t j = 0;
@@ -403,7 +420,8 @@ static void op_choice(Vm *vm)
             c->index[c->nopt] = i;
             c->seen_id[c->nopt] = seen_id;
             c->jump_off[c->nopt] = jump_off;
-            snprintf(c->sjis[c->nopt], sizeof c->sjis[0], "%s", s);
+            if (cad_libre(s)) cad_copiar(c->sjis[c->nopt], sizeof c->sjis[0], s);
+            else snprintf(c->sjis[c->nopt], 256, "%s", s);
             vm_sjis_to_utf8(s, c->text[c->nopt], sizeof c->text[0]);
             c->nopt++;
         }
@@ -482,8 +500,12 @@ static int kinsoku(const uint8_t *p)
     return 0;
 }
 
-static void add_glyph(Vm *vm, int wi, const uint8_t *p, int x, int y, int delay, int fade)
+typedef struct { Vm *vm; int wi; } EnVentana;
+
+static void add_glyph(void *u, const uint8_t *p, int x, int y, int delay, int fade)
 {
+    Vm *vm = ((EnVentana *)u)->vm;
+    int wi = ((EnVentana *)u)->wi;
     if (vm->nglyph >= VM_GLYPHS) return;
     int len;
     VmGlyph *g = &vm->glyph[vm->nglyph++];
@@ -504,11 +526,71 @@ static void log_cat(Window *w, const char *p, int n)
 
 static void gset(Vm *vm, int off, int max_bits, int bit);
 
+void vm_salto(Window *win)   // FUN_0042ced0
+{
+    if (!win->line_h) win->line_h = 0x24;
+    win->pen_y += win->line_h + 2;
+    win->pen_x = win->line_h = 0;
+}
+
 // Ops 45, 85 y 47 (FUN_0042a7a0, FUN_0042c650, FUN_0042bcc0). La pluma sigue desde donde quedó.
 //   45: cada carácter aparece con retardo (velocidad o duración de la voz) y fundido de 32 cuadros;
 //       un 「（《 al principio cuelga en el margen.
 //   85: igual pero todo de una.
 //   47: centrado en el rectángulo y de una (nombres, líneas del modo NVL).
+int vm_renglones(Window *win, const uint8_t *s, int op, int per, VmPonerCelda poner, void *u)
+{
+    int typed = op == 0x45;
+    int delay = 0, first = 1;
+    if (op == 0x47) {
+        int bytes = 0;
+        for (const uint8_t *q = s; *q;) {
+            if (q[0] == '%' && (q[1] == 'N' || q[1] == 'n')) { q += 2; continue; }
+            int l = is_lead(*q) && q[1] ? 2 : 1;
+            bytes += l;
+            q += l;
+        }
+        win->pen_x = (int)((float)(win->rw / 2) - bytes * win->sx * 18.0f * 0.5f);
+    }
+    const uint8_t *p = s;
+    while (*p) {
+        if (p[0] == '%' && p[1] == 'N') {
+            p += 2;
+            win->pen_y += win->line_h + 2;
+            win->pen_x = win->line_h = 0;
+            if (typed) first = 1;
+            continue;
+        }
+        int bytes = is_lead(*p) && p[1] ? 2 : 1;
+        if (typed && first && bytes == 2 &&
+            (!memcmp(p, "\x81\x75", 2) || !memcmp(p, "\x81\x69", 2) || !memcmp(p, "\x81\x73", 2))) {
+            // 「 （ 《 al principio: se dibuja un carácter a la izquierda y no avanza la pluma
+            if (win->line_h < (int)(win->sy * 36.0f)) win->line_h = (int)(win->sy * 36.0f);
+            if (poner)
+                poner(u, p, win->x + win->rx + win->pen_x - (int)(win->sx * 2 * 18.0f),
+                      win->y + win->ry + win->pen_y + win->line_h - (int)(win->sy * 36.0f), delay, 1);
+            delay += per;
+            p += 2;
+            first = 0;
+            continue;
+        }
+        int wrap_w = bytes == 2 && kinsoku(p) ? 0 : bytes;
+        if ((float)(win->rw) < wrap_w * win->sx * 18.0f + win->pen_x) {
+            win->pen_y += win->line_h + 2;
+            win->pen_x = win->line_h = 0;
+        }
+        if (win->line_h < (int)(win->sy * 36.0f)) win->line_h = (int)(win->sy * 36.0f);
+        if (poner)
+            poner(u, p, win->x + win->rx + win->pen_x,
+                  win->y + win->ry + win->pen_y + win->line_h - (int)(win->sy * 36.0f), typed ? delay : 0, typed);
+        if (typed) delay += per;
+        win->pen_x += (int)(bytes * win->sx * 18.0f);
+        p += bytes;
+        first = 0;
+    }
+    return delay;
+}
+
 static void op_text(Vm *vm, int op)
 {
     int16_t w = opnd(vm);
@@ -536,64 +618,21 @@ static void op_text(Vm *vm, int op)
     Window *win = &vm->win[wi];
     int typed = op == 0x45;
     int nchars = 0;
-    for (const uint8_t *q = s; *q;) {
+    if (cad_libre((const char *)s)) nchars = componer_contar((const char *)s);
+    else for (const uint8_t *q = s; *q;) {
         if (q[0] == '%' && (q[1] == 'N' || q[1] == 'n')) { q += 2; continue; }
         q += is_lead(*q) && q[1] ? 2 : 1;
         nchars++;
     }
     int per = vm->text_speed;
     if (vm->voice_sync && vm->voice_frames != -1 && nchars) per = vm->voice_frames / nchars;
-    if (vm->skip) per = 0;
-    int delay = 0, first = 1;
-    if (op == 0x47) {
-        int bytes = 0;
-        for (const uint8_t *q = s; *q;) {
-            if (q[0] == '%' && (q[1] == 'N' || q[1] == 'n')) { q += 2; continue; }
-            int l = is_lead(*q) && q[1] ? 2 : 1;
-            bytes += l;
-            q += l;
-        }
-        win->pen_x = (int)((float)(win->rw / 2) - bytes * win->sx * 18.0f * 0.5f);
-    }
-    const uint8_t *p = s;
-    while (*p) {
-        if (p[0] == '%' && p[1] == 'N') {
-            p += 2;
-            win->pen_y += win->line_h + 2;
-            win->pen_x = win->line_h = 0;
-            log_cat(win, "%N", 2);
-            if (typed) first = 1;
-            continue;
-        }
-        int bytes = is_lead(*p) && p[1] ? 2 : 1;
-        if (typed && first && bytes == 2 &&
-            (!memcmp(p, "\x81\x75", 2) || !memcmp(p, "\x81\x69", 2) || !memcmp(p, "\x81\x73", 2))) {
-            // 「 （ 《 al principio: se dibuja un carácter a la izquierda y no avanza la pluma
-            if (win->line_h < (int)(win->sy * 36.0f)) win->line_h = (int)(win->sy * 36.0f);
-            if (!vm->skip_jump)
-                add_glyph(vm, wi, p, win->x + win->rx + win->pen_x - (int)(win->sx * 2 * 18.0f),
-                          win->y + win->ry + win->pen_y + win->line_h - (int)(win->sy * 36.0f), delay, 1);
-            log_cat(win, (const char *)p, 2);
-            if (!vm->skip) delay += per;
-            p += 2;
-            first = 0;
-            continue;
-        }
-        int wrap_w = bytes == 2 && kinsoku(p) ? 0 : bytes;
-        if ((float)(win->rw) < wrap_w * win->sx * 18.0f + win->pen_x) {
-            win->pen_y += win->line_h + 2;
-            win->pen_x = win->line_h = 0;
-        }
-        if (win->line_h < (int)(win->sy * 36.0f)) win->line_h = (int)(win->sy * 36.0f);
-        if (!vm->skip_jump)
-            add_glyph(vm, wi, p, win->x + win->rx + win->pen_x,
-                      win->y + win->ry + win->pen_y + win->line_h - (int)(win->sy * 36.0f), typed ? delay : 0, typed);
-        log_cat(win, (const char *)p, bytes);
-        if (typed && !vm->skip) delay += per;
-        win->pen_x += (int)(bytes * win->sx * 18.0f);
-        p += bytes;
-        first = 0;
-    }
+    if (vm->skip) per = 0;   // al saltear, todas de una
+    int delay = nchars * per;
+    pagina_agregar(vm, wi, op, (const char *)s, per);
+    if (pagina_propia(vm, wi)) pagina_componer(vm, wi);
+    else delay = vm_renglones(win, s, op, per, vm->skip_jump ? NULL : add_glyph, &(EnVentana){vm, wi});
+    log_cat(win, (const char *)s, (int)strlen((const char *)s));
+    cad_cerrar(win->log, sizeof win->log);
     if (vm->skip_jump) return;   // tabla 0x4c7e08: no entra en estado de texto ni imprime log
     if (vm->verbose && (wi == 0)) {
         char u[VM_TEXT_MAX], nm[256];
@@ -815,6 +854,7 @@ static int only_blank_sjis(const char *s)
         if (p[0] == '%' && (p[1] == 'N' || p[1] == 'n')) { p += 2; continue; }
         if (p[0] == ' ' || p[0] == '\t' || p[0] == '\r' || p[0] == '\n') { p++; continue; }
         if (p[0] == 0x81 && p[1] == 0x40) { p += 2; continue; }   // espacio ideográfico 　
+        if (*p == CAD_MARCA) return componer_vacio((const char *)p);
         return 0;
     }
     return 1;
@@ -833,7 +873,8 @@ static void log_push(Vm *vm, int type, int voice, const char *sjis)
     e->voice = voice;
     e->scene_title = vm->scene_title;
     e->has_slot = vm->slot_ok;
-    snprintf(e->sjis, sizeof e->sjis, "%s", t);
+    if (cad_libre(t)) cad_copiar(e->sjis, sizeof e->sjis, t);
+    else snprintf(e->sjis, 512, "%s", t);
     if (vm->slot_ok) memcpy(e->slot900, vm->slot900, VM_SLOT_SIZE);
     else memset(e->slot900, 0, VM_SLOT_SIZE);
 }
@@ -877,6 +918,63 @@ static int skip_args(Vm *vm, int op)
 }
 
 static void jump(Vm *vm, uint32_t to) { vm->pc = to; }
+
+// Un camino del guion desde vm->pc, agregando lo suyo a c. Donde se abre (elección, condición) sigue cada rama.
+#define ADELANTE_CAMINOS 32
+typedef struct { Vm *vm; int wi, caminos, pasos; VmCamino fin; void *u; VmTexto t[128]; } Adelante;
+
+static void adelante(Adelante *a, int n, int hondo)
+{
+    Vm *vm = a->vm;
+    const uint32_t fin = vm->scene_len[vm->scene];
+    while (vm->pc < fin && n < 128 && a->pasos++ < 20000) {
+        int op = *ip(vm);
+        vm->pc++;
+        if (op == 0xff) continue;
+        if (op == 0x01) { vm->pc = rd32(ip(vm)); continue; }
+        if (op >= 0x06 && op <= 0x0d) {
+            vm->pc += op <= 0x0b ? 4 : 2;
+            uint32_t otro = rd32(ip(vm)), sigue = vm->pc + 4;
+            if (a->caminos < ADELANTE_CAMINOS && hondo < 24) { vm->pc = otro; adelante(a, n, hondo + 1); }
+            vm->pc = sigue;
+            continue;
+        }
+        if (op == 0x31 || op == 0x32 || op == 0x54) {
+            opnd(vm);
+            int cuantas = opnd(vm);
+            opnd(vm);
+            for (int i = 0; i < cuantas && vm->pc < fin; i++) {
+                uint32_t a_donde = rd32(ip(vm) + 6);
+                vm->pc += 10;
+                opstr(vm);
+                uint32_t era = vm->pc;
+                if (a_donde && a->caminos < ADELANTE_CAMINOS && hondo < 24) { vm->pc = a_donde; adelante(a, n, hondo + 1); }
+                vm->pc = era;
+            }
+            continue;
+        }
+        if (op <= 0x0e || op == 0x49 || op == 0x4b || op == 0x4c || op == 0x68 || op == 0x6e) break;
+        if (op == 0x45 || op == 0x46 || op == 0x47 || op == 0x85) {
+            int16_t w = opnd(vm);
+            if (w == 10 || w == -1) opnd(vm);
+            const char *s = opstr(vm);
+            if (win_index(w) == a->wi) a->t[n++] = (VmTexto){op == 0x46 ? 0x45 : op, s};
+        } else if (op == 0x48) {
+            if (win_index(opnd(vm)) == a->wi) a->t[n++] = (VmTexto){op, ""};
+        } else if (skip_args(vm, op)) break;
+    }
+    a->caminos++;
+    a->fin(a->u, a->t, n);
+}
+
+void vm_adelante(Vm *vm, int wi, VmCamino camino, void *u)
+{
+    static Adelante a;
+    const uint32_t era = vm->pc;
+    a = (Adelante){.vm = vm, .wi = wi, .fin = camino, .u = u};
+    adelante(&a, 0, 0);
+    vm->pc = era;
+}
 
 static int cond_jump(Vm *vm, int op)
 {
@@ -1342,9 +1440,8 @@ static int step(Vm *vm)
     case 0x48: {   // FUN_0042ced0: salto de línea
         Window *w = &vm->win[win_index(opnd(vm))];
         log_cat(w, "%N", 2);
-        if (!w->line_h) w->line_h = 0x24;
-        w->pen_y += w->line_h + 2;
-        w->pen_x = w->line_h = 0;
+        vm_salto(w);
+        pagina_agregar(vm, (int)(w - vm->win), 0x48, "", 0);
         return 0;
     }
     case 0x4c: {   // FUN_0042d9a0: posición de la ventana
@@ -1367,6 +1464,7 @@ static int step(Vm *vm)
         opnd(vm); opnd(vm);
         for (int k = 0; k < 4; k++) vm->win[k].pen_x = vm->win[k].pen_y = vm->win[k].line_h = 0;
         vm->nglyph = 0;
+        pagina_vaciar(vm);
         log_commit(vm);
         return 0;
     }

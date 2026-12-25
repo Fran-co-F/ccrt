@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "escala.h"
+#include "nitido.h"
 #include "render.h"
 #include "snd.h"
 #include "texthooker.h"
@@ -221,8 +222,7 @@ void pruebas_entradas(Pruebas *p, App *a)
             if (f) { fwrite(st, 1, sizeof st, f); fclose(f); }
         } else if (sscanf(l, "imagen %1099s", arg) == 1) {   // el cuadro anterior, sin el filtro
             SDL_Texture *t = SDL_GetRenderTarget(ren);
-            SDL_SetRenderTarget(ren, frame_tex);
-            SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
+            SDL_Surface *sf = nitido_leer(frame_tex);
             SDL_SetRenderTarget(ren, t);
             if (sf) SDL_SaveBMP(sf, arg);
             SDL_DestroySurface(sf);
@@ -241,7 +241,7 @@ void pruebas_entradas(Pruebas *p, App *a)
 
 static void guardar_captura(Pruebas *p, const char *prefijo, int verbose_vm, Vm *vm)
 {
-    SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
+    SDL_Surface *sf = nitido_leer(frame_tex);
     if (!sf) return;
     char fn[1200];
     snprintf(fn, sizeof fn, "%s/%s%04d.bmp", p->shots, prefijo, p->nshot++);

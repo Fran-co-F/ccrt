@@ -2,7 +2,7 @@
 """Desensamblador y ensamblador del guion (data/sn.bin) de CROSS†CHANNEL ～FINAL COMPLETE～.
 
     tools/ccscript.py desensamblar data/sn.bin guion/     # sn.bin -> guion/escenas/NNN.txt + guion/lineas.txt
-    tools/ccscript.py ensamblar guion/ mods/10-mio/       # -> mods/10-mio/sn.bin (+ gaiji.txt si hace falta)
+    tools/ccscript.py ensamblar guion/ mods/10-mio/       # -> mods/10-mio/sn.bin
     tools/ccscript.py probar data/sn.bin                  # desensamblar + ensamblar = el original, byte a byte
 
 Formato de sn.bin (vm.c, vm_load): u32 tamaño descomprimido + LZSS (N=4096, F=18, r=0xFEE). Adentro, una
@@ -15,11 +15,11 @@ escena. Los únicos operandos que apuntan dentro de la escena (vm.c: jump, cond_
 no tienen punteros adentro. Por eso el código se puede editar con etiquetas: al ensamblar se recalculan
 todas las direcciones. Las partidas guardan direcciones del guion: no sirven entre guiones distintos.
 
-Texto: Shift-JIS (CP932). Lo que no entra en CP932 (á, ñ, ¿...) son «gaiji»: los angostos van a los
-códigos de un byte de katakana de medio ancho que el guion no usa (0xA1-0xDF; medio ancho, como el
-ASCII) y el resto a los códigos de usuario 0xF040-0xF9FC (ancho completo). ensamblar escribe gaiji.txt
-(«A1=á», «F040=…»), que ccrt lee del mod para dibujarlos con la fuente del mod (font.ttf / font.otf).
-cc.exe mostraría katakana o nada en su lugar.
+Texto: Shift-JIS (CP932), como el original. Un texto con alguna letra que no entra ahí (á, ñ, ¿, 한...) va
+entero en UTF-8 entre dos bytes 0xFF, que no existen en ninguna de las dos codificaciones; solo ccrt lo lee
+(src/cadena.h). También los que tienen palabras en griego o cirílico, que en Shift-JIS son de ancho completo. En un guion con alguno de esos, o si la carpeta del mod tiene un font.ttf / .otf / .ttc,
+van en UTF-8 también los que solo tienen letras latinas o cifras de medio ancho, para que todo se vea igual.
+Un gaiji.txt («A1=á», «F040=…»: lo que se usaba antes) se sigue leyendo al desensamblar.
 """
 import contextlib
 import os
@@ -60,7 +60,13 @@ SPEC = {
 SALTOS = {0x01, 0x03, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d}
 NO_SIGUE = {0x01, 0x02, 0x05}   # salto, salto a escena, return
 DESTINO = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x30, 0x31, 0x32, 0x54, 0x83}   # escriben en $NN
+JAPONES = "[\u3041-\u30ff\u3400-\u9fff]"
+# Shift-JIS tiene el griego y el cirílico básicos, pero de ancho completo: sueltos (en una carita) van así; una
+# palabra es de una traducción
+PALABRA = "[\u0370-\u03ff\u0400-\u052f]{2}"
+CON_TEXTO = {0x45, 0x46, 0x47, 0x85, 0x86, 0x90}   # su cadena se ve en la pantalla
 DATOS = {0x19, 0x24, 0x3a}      # u32 que apunta a una tabla de datos de la escena (0 = ninguna, en 3a)
+MARCA = 0xFF                    # pasa un texto de CP932 a UTF-8 y al revés (src/cadena.h)
 GAIJI_HI = range(0xF0, 0xFA)    # área de usuario de CP932 (Unicode U+E000-U+E757)
 GAIJI_1 = range(0xA1, 0xE0)     # katakana de medio ancho (un byte)
 
@@ -168,6 +174,39 @@ def texto_a_fuente(b, letras=None):
     """Bytes CP932 -> texto para el archivo. Lo que no vuelve igual al codificarlo va como \\xHH.
     letras: los códigos de un gaiji.txt ({bytes: carácter})."""
     o = []
+    for utf8, p in partes(b):
+        if utf8:
+            for ch in p.decode("utf-8", "surrogateescape"):
+                if 0xDC80 <= ord(ch) <= 0xDCFF:   # un byte que no es UTF-8
+                    o.append("\\x%02X" % (ord(ch) - 0xDC00))
+                elif ch in '\\"':
+                    o.append("\\" + ch)
+                elif unicodedata.category(ch) in ("Cc", "Zl", "Zp"):
+                    o.append(" ")                 # un renglón del archivo no puede tener otro adentro
+                else:
+                    o.append(ch)
+        else:
+            o.append(cp932_a_fuente(p, letras))
+    return "".join(o)
+
+
+def partes(b):
+    """[(en UTF-8, bytes)] de un texto, sin las marcas."""
+    r, utf8, i, ini = [], False, 0, 0
+    while i < len(b):
+        if b[i] == MARCA:
+            if i > ini:
+                r.append((utf8, b[ini:i]))
+            utf8 = not utf8
+            ini = i + 1
+        i += 1 if utf8 or not es_lead(b[i]) or i + 1 >= len(b) else 2
+    if len(b) > ini:
+        r.append((utf8, b[ini:]))
+    return r
+
+
+def cp932_a_fuente(b, letras):
+    o = []
     i = 0
     while i < len(b):
         n = 2 if es_lead(b[i]) and i + 1 < len(b) else 1
@@ -193,45 +232,23 @@ def texto_a_fuente(b, letras=None):
     return "".join(o)
 
 
-class Gaiji:
-    """Caracteres que no están en CP932 -> códigos libres (y gaiji.txt para ccrt). Los angostos, a los
-    katakana de medio ancho que el guion no usa; los demás, o si no quedan, a 0xF040.. (ancho completo)."""
-
-    def __init__(self, usados_1):
-        self.cod = {}
-        self.libres_1 = [c for c in GAIJI_1 if c not in usados_1]
-        self.n2 = 0
-
-    def codigo(self, ch):
-        if ch not in self.cod:
-            angosto = unicodedata.east_asian_width(ch) not in ("W", "F")
-            if angosto and self.libres_1:
-                self.cod[ch] = self.libres_1.pop(0)
-            else:
-                n = self.n2
-                self.n2 += 1
-                hi, lo = GAIJI_HI[0] + n // 188, 0x40 + n % 188
-                if lo >= 0x7F:
-                    lo += 1
-                if hi not in GAIJI_HI:
-                    raise Error("demasiados caracteres fuera de CP932 (máximo 1880 + 63)")
-                self.cod[ch] = hi << 8 | lo
-        c = self.cod[ch]
-        return bytes((c,)) if c < 0x100 else bytes((c >> 8, c & 0xFF))
-
-    def archivo(self):
-        return "".join(("%02X=%s\n" if c < 0x100 else "%04X=%s\n") % (c, ch)
-                       for ch, c in sorted(self.cod.items(), key=lambda x: x[1]))
+def leer_gaiji(ruta):
+    """El gaiji.txt de los mods de antes: {bytes: carácter}. Vacío si no está."""
+    if not os.path.exists(ruta):
+        return {}
+    with open(ruta, encoding="utf-8") as f:
+        return {bytes.fromhex(m.group(1)): m.group(2)
+                for l in f for m in [re.match(r"((?:[0-9A-Fa-f]{2}){1,2})=(.)", l)] if m}
 
 
-def fuente_a_texto(s, gaiji, donde):
-    o = bytearray()
+def trozos_de_texto(s, donde):
+    """El texto entre comillas -> [(carácter, None) o (None, byte)]."""
     i = 0
     while i < len(s):
         ch = s[i]
         if ch == "\\":
             if s.startswith("\\x", i):
-                o.append(int(s[i + 2:i + 4], 16))
+                yield None, int(s[i + 2:i + 4], 16)
                 i += 4
                 continue
             if i + 1 < len(s) and s[i + 1] in '\\"':
@@ -239,14 +256,63 @@ def fuente_a_texto(s, gaiji, donde):
                 i += 1
             else:
                 raise Error("%s: escape desconocido en %r" % (donde, s[i:i + 4]))
-        try:
-            o += ch.encode("cp932")
-        except UnicodeError:
-            o += gaiji.codigo(ch)
+        yield ch, None
         i += 1
-    if 0 in o:
-        raise Error("%s: el texto no puede tener \\x00" % donde)
-    return bytes(o)
+
+
+def en_cp932(ch):
+    try:
+        return ch.encode("cp932")
+    except UnicodeError:
+        return None
+
+
+class Letras:
+    """En qué codificación va cada texto. Los que entran en CP932 quedan como en el original, que así los puede
+    leer. Con una letra que no entra, el texto entero va en UTF-8 después de la marca 0xFF (src/cadena.h); y para
+    que un guion no mezcle dos dibujos, en uno que tiene alguna (o que trae su fuente: propia) van así también
+    los que tienen letras latinas de medio ancho y nada en japonés."""
+
+    def __init__(self, textos=(), propia=False):
+        self.afuera = set()     # letras fuera de CP932
+        self.cod = set()        # códigos de usuario o de medio ancho escritos en CP932: los de un gaiji.txt
+        for t in textos:
+            self.afuera.update(c for c in t if ord(c) > 0x7F and en_cp932(c) is None)
+            propia = propia or bool(re.search(PALABRA, t))
+        self.libre = propia or bool(self.afuera)
+
+    def codificar(self, s, donde, visible=True):
+        # una letra con sus marcas sueltas, en una sola si existe (no se normaliza lo demás: cambiaría ideogramas)
+        s = re.sub("[^\\W\\d_][\u0300-\u036f]+", lambda m: unicodedata.normalize("NFC", m.group(0)), s)
+        tr = list(trozos_de_texto(s, donde))
+        suelto = re.sub("%[Nn]", "", "".join(c for c, _ in tr if c))
+        utf8 = any(en_cp932(c) is None for c in suelto) or bool(re.search(PALABRA, suelto)) or \
+            self.libre and visible and bool(re.search("[0-9A-Za-z]", suelto)) and not re.search(JAPONES, suelto)
+        o, dentro = bytearray(), False
+        for ch, b in tr:
+            if (ch is not None and utf8) != dentro:
+                o.append(MARCA)
+                dentro = not dentro
+            o += bytes((b,)) if ch is None else ch.encode("utf-8", "surrogatepass") if utf8 else en_cp932(ch)
+        if dentro:
+            o.append(MARCA)
+        if 0 in o:
+            raise Error("%s: el texto no puede tener \\x00" % donde)
+        self.anotar(bytes(o))
+        return bytes(o)
+
+    def anotar(self, b):
+        for utf8, p in partes(b):
+            i = 0
+            while not utf8 and i < len(p):
+                n = 2 if es_lead(p[i]) and i + 1 < len(p) else 1
+                if p[i] in GAIJI_1 or p[i] in GAIJI_HI:
+                    self.cod.add(p[i:i + n])
+                i += n
+
+
+def fuente_a_texto(s, letras, donde, visible=True):
+    return letras.codificar(s, donde, visible)
 
 
 # ---------------------------------------------------------------- desensamblar
@@ -381,7 +447,7 @@ def fmt_v(a):
     return "$%02X" % a[1] if isinstance(a, tuple) else str(a)
 
 
-def fmt_args(args, etq):
+def fmt_args(args, etq, letras=None):
     o = []
     for t, a in args:
         if t in ("V", "L"):
@@ -393,11 +459,11 @@ def fmt_args(args, etq):
         elif t == "b":
             o.append("b%d" % a)
         elif t == "s":
-            o.append('"%s"' % texto_a_fuente(a))
+            o.append('"%s"' % texto_a_fuente(a, letras))
     return o
 
 
-def desensamblar_escena(s, k):
+def desensamblar_escena(s, k, letras=None):
     ents = entradas(s)
     inst, datos = recorrer(s, ents)
     # que nada se pise
@@ -435,12 +501,12 @@ def desensamblar_escena(s, k):
                 L.append("  ff")
             else:
                 simples = [a for a in args if a[0] not in ("item", "caso")]
-                L.append(("  %02x %s" % (op, ", ".join(fmt_args(simples, etq)))).rstrip())
+                L.append(("  %02x %s" % (op, ", ".join(fmt_args(simples, etq, letras)))).rstrip())
                 for t, a in args:
                     if t == "item":
-                        L.append("    - " + ", ".join(fmt_args(a, etq)))
+                        L.append("    - " + ", ".join(fmt_args(a, etq, letras)))
                     elif t == "caso":
-                        L.append("    = " + ", ".join(fmt_args(a, etq)))
+                        L.append("    = " + ", ".join(fmt_args(a, etq, letras)))
             i = fin
         else:
             crudo.append(s[i])
@@ -451,11 +517,12 @@ def desensamblar_escena(s, k):
 
 def desensamblar(snbin, carpeta):
     dec = lzss_descomprimir(open(snbin, "rb").read())
+    letras = leer_gaiji(os.path.join(os.path.dirname(snbin), "gaiji.txt"))
     h = cabecera(dec)
     os.makedirs(os.path.join(carpeta, "escenas"), exist_ok=True)
     for k, (o, l, _, _) in enumerate(h[:-1]):
         with open(os.path.join(carpeta, "escenas", "%03d.txt" % k), "w", encoding="utf-8", newline="\n") as f:
-            f.write(desensamblar_escena(dec[o:o + l], k))
+            f.write(desensamblar_escena(dec[o:o + l], k, letras))
     o, l, _, _ = h[-1]
     with open(os.path.join(carpeta, "lineas.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("; tabla de líneas (FUN_00423070): por escena, la cantidad de líneas (los números de línea\n"
@@ -506,7 +573,7 @@ def valor_v(tok):
 
 
 class Escena:
-    def __init__(self, texto, nombre, gaiji):
+    def __init__(self, texto, nombre, letras):
         self.nombre = nombre
         self.items = []   # (donde, tipo, datos)
         self.ents = None
@@ -516,7 +583,7 @@ class Escena:
                 self.leer(linea.strip(), donde)
         if self.ents is None:
             raise Error("%s: falta .entradas" % nombre)
-        self.gaiji = gaiji
+        self.letras = letras
 
     def leer(self, sin, donde):
         """Una línea del archivo -> self.items / self.ents."""
@@ -597,7 +664,7 @@ class Escena:
                                     for tok in sub[1:3]:
                                         o += struct.pack("<H", int(tok[1].lstrip("h"), 0))
                                     o += u(sub[3], dd)
-                                    o += fuente_a_texto(sub[4][1], self.gaiji, dd) + b"\0"
+                                    o += fuente_a_texto(sub[4][1], self.letras, dd) + b"\0"
                                 else:
                                     if marca != "=" or len(sub) != 2:
                                         raise Error("%s: un caso es «= valor, @etiqueta»" % dd)
@@ -625,30 +692,15 @@ class Escena:
                         elif t == "s":
                             if tok[0] != "s":
                                 raise Error("%s: esperaba un texto entre comillas" % donde)
-                            o += fuente_a_texto(tok[1], self.gaiji, donde) + b"\0"
+                            o += fuente_a_texto(tok[1], self.letras, donde, op in CON_TEXTO) + b"\0"
                     if k != len(args):
                         raise Error("%s: sobran operandos en %02x (%s)" % (donde, op, sp))
         return bytes(o), pos
 
 
-def medio_ancho_usado(textos):
-    """Katakana de medio ancho que las cadenas entre comillas ya usan (como carácter o como \\xHH sin byte alto
-    antes): esos códigos no pueden ser gaiji."""
-    usados_1 = set()
-    for t in textos:
-        for cad in re.findall(r'"((?:[^"\\]|\\.)*)"', t):
-            usados_1.update(ord(c) - 0xFF61 + 0xA1 for c in cad if 0xFF61 <= ord(c) <= 0xFF9F)
-            for m in re.finditer(r"(\\x[0-9A-Fa-f]{2})+", cad):
-                b = bytes(int(x, 16) for x in re.findall(r"[0-9A-Fa-f]{2}", m.group(0)[2:].replace("\\x", " ")))
-                i = 0
-                while i < len(b):
-                    if es_lead(b[i]):
-                        i += 2
-                        continue
-                    if b[i] in GAIJI_1:
-                        usados_1.add(b[i])
-                    i += 1
-    return usados_1
+def con_fuente(salida):
+    """¿El mod trae su fuente?"""
+    return any(os.path.exists(os.path.join(salida, "font." + e)) for e in ("ttf", "otf", "ttc"))
 
 
 def codificar_escenas(escenas):
@@ -680,16 +732,13 @@ def unir(datos):
     return bytes(cab) + b"".join(datos)
 
 
-def escribir(dec, gaiji, salida):
-    """sn.bin y, si hay caracteres fuera de CP932, gaiji.txt."""
+def escribir(dec, letras, salida):
+    """sn.bin. El gaiji.txt que haya quedado de un armado de antes se borra si ningún texto usa ya sus códigos."""
     os.makedirs(salida, exist_ok=True)
     with open(os.path.join(salida, "sn.bin"), "wb") as f:
         f.write(lzss_comprimir(dec))
     gpath = os.path.join(salida, "gaiji.txt")
-    if gaiji.cod:
-        with open(gpath, "w", encoding="utf-8", newline="\n") as f:
-            f.write(gaiji.archivo())
-    elif os.path.exists(gpath):
+    if os.path.exists(gpath) and not letras.cod & set(leer_gaiji(gpath)):
         os.remove(gpath)
 
 
@@ -701,8 +750,8 @@ def ensamblar(carpeta, salida):
     for f in archivos:
         with open(os.path.join(carpeta, "escenas", f), encoding="utf-8") as fh:
             textos.append(fh.read())
-    gaiji = Gaiji(medio_ancho_usado(textos))
-    escenas = [Escena(t, "escenas/" + f, gaiji) for t, f in zip(textos, archivos)]
+    letras = Letras((m for t in textos for m in re.findall(r'"((?:[^"\\]|\\.)*)"', t)), con_fuente(salida))
+    escenas = [Escena(t, "escenas/" + f, letras) for t, f in zip(textos, archivos)]
     datos = codificar_escenas(escenas)
     filas = []
     with open(os.path.join(carpeta, "lineas.txt"), encoding="utf-8") as fh:
@@ -718,8 +767,8 @@ def ensamblar(carpeta, salida):
         raise Error("lineas.txt: hay %d filas para %d escenas; van una por escena y, al final, los totales y la de -1"
                     % (len(filas), len(escenas)))
     dec = unir(datos + [b"".join(filas)])
-    escribir(dec, gaiji, salida)
-    return dec, len(gaiji.cod)
+    escribir(dec, letras, salida)
+    return dec, len(letras.afuera)
 
 
 def main(a):
@@ -730,7 +779,7 @@ def main(a):
         elif len(a) == 3 and a[0] == "ensamblar":
             dec, ng = ensamblar(a[1], a[2])
             print("%s: %d bytes sin comprimir%s" % (os.path.join(a[2], "sn.bin"), len(dec),
-                                                    ", %d caracteres en gaiji.txt" % ng if ng else ""))
+                                                    ", %d letras fuera de Shift-JIS (en UTF-8: solo para ccrt)" % ng if ng else ""))
         elif len(a) == 2 and a[0] == "probar":
             import tempfile
             orig = lzss_descomprimir(open(a[1], "rb").read())

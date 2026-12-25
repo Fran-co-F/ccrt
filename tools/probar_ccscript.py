@@ -102,6 +102,51 @@ ERRORES = [
 ]
 
 
+# (textos del guion, ¿con font.ttf?, los bytes de cada uno). Un guion sin letras de afuera no cambia
+UTF8 = [
+    (["これ abc", "abc"], False, ["82b182ea20616263", "616263"]),
+    (["これ abc", "abc", "これ"], True, ["82b182ea20616263", "ff616263ff", "82b182ea"]),
+    (["ñ%N", "abc", "これ1", "%N"], False, ["ffc3b1254eff", "ff616263ff", "82b182ea31", "254e"]),
+    (["да", "д", "\\xF0\\x40д"], False, ["ffd0b4d0b0ff", "8474", "f0408474"]),    # una palabra, y una letra suelta
+    (["n\u0303한𠮷", "\\xF0\\x40ñ\\xF0\\x41"], False, ["ffc3b1ed959cf0a0aeb7ff", "f040ffc3b1fff041"]),
+    (["\\\"é\\\\"], False, ["ff22c3a95cff"]),
+]
+
+
+def letras(t, mal):
+    for k, (textos, fuente, bien) in enumerate(UTF8):
+        s = os.path.join(t, "su%d" % k)
+        os.makedirs(s)
+        if fuente:
+            open(os.path.join(s, "font.ttf"), "wb").close()
+        esc = ".entradas @a\n@a:\n%s\n  05\n" % "\n".join('  45 65535, 0, "%s"' % x for x in textos)
+        dec, _ = cc.ensamblar(armar(t, "u%d" % k, [esc, ESC1]), s)
+
+        def bytes_de(dec):
+            o, n = cc.cabecera(dec)[0][:2]
+            i, _ = cc.recorrer(dec[o:o + n], cc.entradas(dec[o:o + n]))
+            return [a[-1][1].hex() for _, a, _ in (i[p] for p in sorted(i)) if a]
+        if bytes_de(dec) != bien:
+            mal("textos %d: %s y no %s" % (k, bytes_de(dec), bien))
+        cc.desensamblar(os.path.join(s, "sn.bin"), os.path.join(t, "ud%d" % k))
+        if cc.ensamblar(os.path.join(t, "ud%d" % k), s)[0] != dec:
+            mal("textos %d: la ida y vuelta cambia los bytes" % k)
+    # un mod de antes: con su gaiji.txt se lee como las letras que son, y al armarlo de nuevo ya no hace falta
+    s = os.path.join(t, "viejo")
+    cc.ensamblar(armar(t, "gv", [".entradas @a\n@a:\n  45 65535, 0, \"\\xA1\\xF0\\x40\"\n  05\n", ESC1]), s)
+    with open(os.path.join(s, "gaiji.txt"), "w", encoding="utf-8") as f:
+        f.write("A1=á\nF040=한\n")
+    cc.ensamblar(os.path.join(t, "gv"), s)
+    if not os.path.exists(os.path.join(s, "gaiji.txt")):
+        mal("borra un gaiji.txt que hace falta")
+    cc.desensamblar(os.path.join(s, "sn.bin"), os.path.join(t, "gv2"))
+    if '"á한"' not in open(os.path.join(t, "gv2", "escenas", "000.txt"), encoding="utf-8").read():
+        mal("no lee el gaiji.txt")
+    cc.ensamblar(os.path.join(t, "gv2"), s)
+    if os.path.exists(os.path.join(s, "gaiji.txt")):
+        mal("deja un gaiji.txt que ya no hace falta")
+
+
 def main():
     fallas = 0
 
@@ -126,6 +171,7 @@ def main():
             o, n = cc.cabecera(dec)[0][:2]
             if dec[o + 4:o + n].hex(" ") != b:
                 mal("«%s» da %s y no %s" % (l.strip(), dec[o + 4:o + n].hex(" "), b))
+        letras(t, mal)
         casos = [([".entradas @a\n@a:\n%s\n  05\n" % l, ESC1], LINEAS, d) for l, d in ERRORES]
         casos.append(([ESC1, ESC1, ESC1], LINEAS, "lineas.txt"))      # escena nueva sin su fila
         casos.append(([ESC1, ESC1], LINEAS.replace("-1 0 0 0", "-1 0 x 0"), "lineas.txt:4"))

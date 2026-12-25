@@ -55,8 +55,8 @@ typedef struct {
     int index[16];          // índice original de cada opción visible
     uint16_t seen_id[16];   // +0..1 de la entrada (0xffff = sin bit de vista)
     uint32_t jump_off[16];  // +4..7 de la entrada (0 = seguir tras el op)
-    char sjis[16][256];     // Shift-JIS original para dibujar y guardar en log
-    char text[16][256];     // UTF-8
+    char sjis[16][1024];    // Shift-JIS original para dibujar y guardar en log (255 bytes, como el original), o con UTF-8
+    char text[16][1024];    // UTF-8
     int result_var;
     int selected;
 } Choice;
@@ -72,13 +72,29 @@ typedef struct {
     int16_t rx, ry, rw, rh;  // op 68: rectángulo del texto, relativo a x, y
     int pen_x, pen_y, line_h;
     float sx, sy;            // tamaño de letra (1 = normal)
-    char log[VM_TEXT_MAX];   // texto en Shift-JIS para el historial (%N = salto)
+    char log[VM_TEXT_MAX];   // texto en Shift-JIS para el historial (%N = salto), o con UTF-8 (cadena.h)
 } Window;
+
+// Los textos de la página de una ventana, para volver a componerla (pagina.h)
+#define PAG_BYTES 8192
+#define PAG_TEXTOS 128
+typedef struct {
+    char txt[PAG_BYTES];
+    int n;
+    struct { uint16_t ini; uint8_t op; int16_t por_letra; } t[PAG_TEXTOS];
+    int nt;
+    int utf8;                // alguno tiene letras en UTF-8
+    int sucia;               // falta componerla
+    int pedido;              // letras_tam() con el que está compuesta
+    float tam;               // el tamaño que le tocó (1 = el del original)
+    int dy;                  // cuánto se corrió para arriba, en píxeles
+    int hecha;               // ya se eligió tam: a mitad de página no vuelve a crecer
+} Pagina;
 
 // Carácter en pantalla (FUN_0040d3a0: lista de 0x28 bytes en 0x500a58).
 typedef struct {
-    uint16_t code;           // índice en font48.xtx
-    int16_t x, y;
+    int32_t code;            // índice en font48.xtx, o LETRA_LIBRE | Unicode (fuentes.h)
+    float x, y;              // enteros en los textos del original
     int16_t delay;           // cuadros antes de aparecer
     int16_t alpha;           // 0..128, sube 4 por cuadro
     uint8_t state;           // 0 visible, 1 apareciendo, 3 oculto
@@ -93,7 +109,7 @@ typedef struct {
     int voice;                      // ID de voz en voice.cpk, -1 ninguna
     int scene_title;                // índice de escena (0x4c82c8), -1 ninguno
     int has_slot;                   // 1 = slot900 válido para salto/miniatura
-    char sjis[512];                 // texto original en Shift-JIS (%N = salto)
+    char sjis[2048];                // texto original en Shift-JIS (%N = salto; 511 bytes), o con UTF-8 (cadena.h)
     uint8_t slot900[900];           // punto de guardado de esta línea (FUN_0042cfc0)
 } VmLog;
 
@@ -116,6 +132,7 @@ typedef struct {
 
     Slot slot[VM_SLOTS];
     Window win[4];           // 0 = principal, 1 = nombre (13), 2 = 0x46, 3 = 0x47
+    Pagina pag[4];           // extra: lo escrito en cada una
     VmGlyph glyph[VM_GLYPHS];
     int nglyph;
     int text_frames;         // DAT_06982518: cuadros que faltan para que termine de aparecer el texto
@@ -229,6 +246,18 @@ void vm_skip_jump(Vm *vm, int mode);
 void vm_rumble_step(Vm *vm);
 void vm_rumble_stop(Vm *vm);
 void vm_set(Vm *vm, int var, int16_t v);
+
+// Para pagina.c: el renglonado del original (ops 45, 85 y 47) de un texto en Shift-JIS; mueve la pluma de win y
+// devuelve los cuadros que tarda en aparecer (`per` por letra).
+typedef void (*VmPonerCelda)(void *u, const uint8_t *p, int x, int y, int delay, int fade);
+int vm_renglones(Window *win, const uint8_t *s, int op, int per, VmPonerCelda poner, void *u);
+void vm_salto(Window *win);   // op 48
+// Lo que el guion todavía va a escribir en la ventana wi antes de borrarla, leído desde acá sin ejecutarlo.
+// En una elección o una condición sigue todas las ramas, y llama a `camino` con los textos de cada una (s = "" con
+// op 48). Para donde se borra la página o cambia la ventana.
+typedef struct { int op; const char *s; } VmTexto;
+typedef void (*VmCamino)(void *u, const VmTexto *t, int n);
+void vm_adelante(Vm *vm, int wi, VmCamino camino, void *u);
 
 // Shift-JIS del guion -> UTF-8 (%N = salto de línea)
 void vm_sjis_to_utf8(const char *in, char *out, size_t outsz);

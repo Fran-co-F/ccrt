@@ -13,7 +13,7 @@ enum { BL_ACT_NONE = 0, BL_ACT_CLOSE, BL_ACT_JUMP };
 typedef struct {
     int entry_idx;       // índice real en vm->log[0..VM_LOG-1]
     int is_first;        // 1 = primera línea visual de la entrada (dibuja ícono de voz)
-    char sjis[96];       // línea Shift-JIS ya partida a 60 bytes (FUN_0040df50)
+    char sjis[768];      // línea Shift-JIS ya partida a 60 bytes (FUN_0040df50), o en UTF-8 (cadena.h) al mismo ancho
 } BlLine;
 
 typedef struct {

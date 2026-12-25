@@ -73,6 +73,7 @@ CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/something SDL_VIDEODRIVER=offscreen SDL_AUDI
 | `tools/probar_ccscript.py` | the script assembler, without the game: round trip of every opcode and its errors. With the game, `tools/ccscript.py probar sn.bin` |
 | `tools/probar_ccstory.py` | the scene language of `docs/script.md`, without the game: round trip of every command, errors, damaged input and the examples of the documentation. With the game, `tools/ccstory.py probar GAME` |
 | `tools/probar_opciones.py BINARY GAME` | the ccrt options page (`src/propias.c`): every control with mouse, keyboard, touch and gamepad, `ccrt.ini`, cancelling, the game's state before and after, and that no text leaves its box. Also with an ASan build |
+| `tools/prueba_tamano.py GAME [sn.bin]` | every page and menu of the script (or of a mod) in the four text sizes, without a window: no letter missing, outside the frame or on the cursor, one size per page. After `make` |
 | `tools/cobertura.sh OUTPUT [N]` | N chained playthroughs; which script instructions were executed (needs `CC_TOOLS`) |
 | `tools/comparar/comparar.sh OUTPUT [pages]` | the original's state against ccrt, page by page, from a new game |
 | `tools/comparar/og_ruta.py` | a full playthrough in the original following the choices of a ccrt run (`CCRT_RUTA`) |
@@ -99,10 +100,12 @@ the original) and a sound effect fade that is off by 1 for the same reason.
 | `src/snd.c`, `src/movie.c` | sound (HCA through libavcodec) and videos |
 | `src/ui.c`, `font.c`, `img.c`, `arc.c`, `exe.c` | system textures, font, xtx images, CPK/LZSS, tables read from `cc.exe` |
 | `src/pruebas.c` | everything that is only for tests (screenshots, dumps, routes) |
+| `src/letras.c`, `src/nitido.c` | extra: the options of the letters (`letras.h`) and drawing them at the window's resolution, apart from the picture. **Anything that draws over text calls `nitido_imagen` first** (`sheet_quad`, `ui_rect_rgba` and the like already do), and frames start with `nitido_lienzo` |
+| `src/cadena.c`, `src/fuentes.c`, `src/componer.c`, `src/pagina.c` | extra: mod text in UTF-8 and larger letters: walking a string (0xFF switches CP932/UTF-8), TrueType letters with fallback fonts, line breaking, and whole pages laid out again. The game's own strings at 100 % never go through the last two. |
 | `src/escala.c`, `shaders/` | extra: final scaling filter (linear, nearest, bicubic, mpv shaders such as Anime4K) with SDL's `gpu` renderer |
 | `src/texthooker.c` | extra: each line to a local WebSocket (plain text for Yomitan / texthooker-ui; JSON with voice and screenshot for yomiocr, see `docs/protocol.md`) and to the clipboard |
 | `src/conf.c` | extra: `ccrt.ini` with the options the original doesn't have |
-| `src/propias.c` | extra: the page that changes them in the game (F8, or the button in OPTION), see `docs/options.md`. `src/texto_opc.c` is where it hands over sharp text and text size |
+| `src/propias.c` | extra: the page that changes them in the game (F8, or the button in OPTION), see `docs/options.md`. `src/letras.c` applies sharp text and text size |
 | `src/plat.c`, `src/red.c`, `src/cp932.c` | the only system-dependent code: folders and time, sockets (POSIX/Winsock/browser), Shift-JIS without iconv. See `docs/platforms.md` |
 | `src/azar.c` | the MSVC CRT `rand()` (0x4899c5) for everything random; never libc `rand()`. Fixed seed with `-a`/`-f` or `CCRT_SEMILLA` |
 | `src/mods.c` | extra: loose files that replace the game's own (`cpk_read`, `sn.bin`, font, videos; PNG in `img.c`, any audio in `snd.c`), see `docs/mods.md` |

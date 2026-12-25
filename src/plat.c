@@ -504,3 +504,36 @@ int plat_lienzo(int *w, int *h)
     return 0;
 #endif
 }
+
+const char *plat_fuentes(int i)
+{
+#ifdef __EMSCRIPTEN__
+    (void)i;
+    return NULL;
+#else
+    static char dir[4][1100];
+    const char *casa = SDL_GetUserFolder(SDL_FOLDER_HOME);
+    if (!casa) casa = "";
+#if defined(_WIN32)
+    const char *win = getenv("WINDIR");
+    snprintf(dir[0], sizeof dir[0], "%s/Fonts", win ? win : "C:/Windows");
+    snprintf(dir[1], sizeof dir[1], "%sAppData/Local/Microsoft/Windows/Fonts", casa);
+    int n = 2;
+#elif defined(__ANDROID__)
+    snprintf(dir[0], sizeof dir[0], "/system/fonts");
+    int n = 1;
+#elif defined(__APPLE__)
+    snprintf(dir[0], sizeof dir[0], "/System/Library/Fonts");
+    snprintf(dir[1], sizeof dir[1], "/Library/Fonts");
+    snprintf(dir[2], sizeof dir[2], "%sLibrary/Fonts", casa);
+    int n = 3;
+#else
+    snprintf(dir[0], sizeof dir[0], "/usr/share/fonts");
+    snprintf(dir[1], sizeof dir[1], "/usr/local/share/fonts");
+    snprintf(dir[2], sizeof dir[2], "%s.local/share/fonts", casa);
+    snprintf(dir[3], sizeof dir[3], "%s.fonts", casa);
+    int n = 4;
+#endif
+    return i >= 0 && i < n ? dir[i] : NULL;
+#endif
+}

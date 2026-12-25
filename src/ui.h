@@ -33,5 +33,9 @@ void sheet_boton(Sheet *s, int id, const BotonCorte *c, float x, float y, float 
 void ui_fade_rgb(uint8_t r, uint8_t g, uint8_t b, int alpha);
 void ui_fade(int alpha);
 void ui_rect_rgba(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+// La misma textura con otro alto (h >= 16): los 8 px de cada borde quedan como son y se estira el medio
+void sheet_quad_alto(Sheet *s, int id, float x, float y, float h);
+// Antes de dibujar esos vértices: si caen sobre letras, el texto nítido tiene que saberlo (nitido.h)
+void ui_sobre_letras(const SDL_Vertex *v, int n);
 void ui_clip(int x, int y, int w, int h);
 void ui_unclip(void);

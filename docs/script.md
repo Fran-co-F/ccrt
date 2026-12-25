@@ -27,7 +27,7 @@ Only one `sn.bin` counts, the one of the last mod, so the changes have to be tog
 ```sh
 tools/ccstory.py desarmar "/path/to/game" script/                          # once: extract
 # edit script/*.scene
-tools/ccstory.py armar script/ "/path/to/game" "/path/to/game/mods/20-mine/"   # build: sn.bin (+ gaiji.txt)
+tools/ccstory.py armar script/ "/path/to/game" "/path/to/game/mods/20-mine/"   # build: sn.bin
 ./ccrt.sh
 ```
 
@@ -72,7 +72,7 @@ Ana: "This was already here."
 Ana: "And so is this."
 ```
 
-A page holds 3 lines of 60 letters (30 Japanese ones). The engine cuts a long line at any letter, not between words, so put `\n` where it should break.
+A page holds 3 lines of 60 letters (30 Japanese ones). A text in the game's encoding is cut at any letter, not between words, so put `\n` where it should break; with [other letters or a font in the mod](mods.md#line-breaks-and-window-size) it breaks between words by itself and more letters fit.
 
 ### Add a choice
 
@@ -220,7 +220,7 @@ history), `clear text`, `newline`, and `name "text"`, which only changes the spe
 | `\"` `\\` | those characters |
 | `\xHH` | a byte that is not a letter |
 
-**Letters.** Any Unicode character works. The ones that the game's Japanese encoding lacks (`á ñ ¿`…) need a font in the mod: see
+**Letters.** Any Unicode character works, with no limit. The ones that the game's Japanese encoding lacks (`á ñ ¿`…) come from a font in the mod or the system: see
 [mods.md](mods.md#characters-outside-shift-jis).
 
 **Lips.** `lips=6` moves the mouth of character 6, 0 to 11, if it is on the screen; `lips=layer3` the picture of that layer; `lips=none` nobody. The usual ones are in `names.txt`,
@@ -482,7 +482,7 @@ An `sn.bin` always has to be built from the game's own (`armar script/ GAME …`
 | What happens | What to look at |
 |---|---|
 | Nothing changes | does ccrt list the mod at startup? Does a later mod have an `sn.bin`? |
-| Boxes or blanks instead of letters | the mod needs a [font](mods.md#characters-outside-shift-jis) |
+| Boxes or blanks instead of letters | the mod needs a [font with them](mods.md#characters-outside-shift-jis) |
 | The text doesn't show | `textbox show` |
 | The first text of a branch appears under the question | `clear text` at the start of the branch |
 | `demasiadas instrucciones sin ceder` in the terminal | a loop without a `wait` inside |

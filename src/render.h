@@ -35,4 +35,6 @@ void xf_grab(void);    // capturar el cuadro para el fundido de 16 cuadros de OP
 void present(void);
 
 int choice_y0(int nopt);
-int choice_hit(int nopt, float mx, float my);
+void draw_choice(const Vm *vm, int i, int id, const uint8_t rgba[4]);   // la fila (textura id de sys0) y su texto
+float choice_tam(const Choice *c);
+int choice_hit(const Choice *c, float mx, float my);

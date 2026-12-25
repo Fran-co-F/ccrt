@@ -21,6 +21,9 @@ int plat_lienzo(int *w, int *h);
 // navegador, los de Module.ccrtArchivos con ese prefijo, si los hay. Liberar con SDL_free. NULL si nada.
 char **plat_listar(const char *dir, int *n);
 
+// Carpetas con las fuentes del sistema, de 0 en adelante; NULL al final (y en el navegador, que no las da)
+const char *plat_fuentes(int i);
+
 // Carpeta de configuración (con «/» al final): $XDG_CONFIG_HOME/ccrt/ o ~/.config/ccrt/ en Linux; la de
 // datos de SDL (SDL_GetPrefPath) en los demás. Se crea si falta.
 const char *plat_dir_config(void);

@@ -35,6 +35,7 @@ The same layout as the game's `data/` folder. Case doesn't matter.
 |---|---|
 | `sn.bin` | the script |
 | `font48.xtx` | the font |
+| `font.ttf`, `respaldo.ttf` | nothing: they are the fonts of the [letters the game lacks](#characters-outside-shift-jis) |
 | `movie/CCOP.wmv`, `movie/CCOP_B.wmv`, `movie/ED.wmv` | the videos (any format FFmpeg reads) |
 | `bg/123.png` | file 123 of `bg.cpk` (backgrounds, characters, effects) |
 | `sys/6.png` | file 6 of `sys.cpk` (interface) |
@@ -78,7 +79,7 @@ There are two tools, and both build the same `sn.bin`:
 ```sh
 tools/ccscript.py desensamblar "/path/to/game/data/sn.bin" script/   # script/escenas/000.txt ... + lineas.txt
 # edit the text files
-tools/ccscript.py ensamblar script/ "/path/to/game/mods/10-translation/"   # writes sn.bin (+ gaiji.txt)
+tools/ccscript.py ensamblar script/ "/path/to/game/mods/10-translation/"   # writes sn.bin
 tools/ccscript.py probar "/path/to/game/data/sn.bin"   # check: disassemble + assemble gives the original back
 ```
 
@@ -92,9 +93,9 @@ stops with the file and line (`escenas/050.txt:14: ...`) and writes nothing.
 1. `tools/ccscript.py desensamblar data/sn.bin script/` once, and keep `script/` under version control
    (git), so every change can be seen and undone.
 2. Translate the quoted strings of the text instructions (below). Leave the rest of each line alone.
-3. `tools/ccscript.py ensamblar script/ mods/10-translation/`, add a `font.ttf` to the same folder if the
-   language needs characters outside Shift-JIS, and start ccrt: it prints `mods: 10-translation (N
-   archivos)` and, with special characters, `gaiji: N caracteres`.
+3. Put a `font.ttf` with the letters of the language in `mods/10-translation/` ([which strings use
+   it](#characters-outside-shift-jis)), run `tools/ccscript.py ensamblar script/ mods/10-translation/` and start
+   ccrt: it prints `mods: 10-translation (N archivos)`.
 4. Start a new game (see [Line numbers and saves](#line-numbers-and-saves)).
 
 To get to a scene quickly, keep a save just before it, use skip (`-K`) or start right at it (`-s`): see
@@ -146,15 +147,21 @@ instructions around the text where they are. Every other instruction is in [opco
 
 ### Line breaks and window size
 
-The engine breaks lines **by character, not by word**: when the next character doesn't fit, it goes to
-the next line, even in the middle of a word (only Japanese punctuation is allowed to hang over the edge).
-Japanese doesn't care; for languages with spaces, put `%N` where the line should break.
+There are two ways of laying out a text, and the tools pick one for each string:
 
-With the default layout, the main window holds **60 half-width characters per line** (ASCII and the narrow
-characters of the next section; 30 Japanese ones) and **3 lines** per page. The script can move and resize
-windows (`4c`, `68`) and change the font size (`4b`), so some scenes differ: try them. A longer text
-needs a new page: copy the whole block (from `45` to `49`), and see
-[Line numbers and saves](#line-numbers-and-saves) for the number of the new `45`.
+- **Shift-JIS**, like the original's: every character has a fixed width and lines break **by character, not by word** (only
+  Japanese punctuation is allowed to hang over the edge). 60 half-width characters per line, or 30 Japanese ones.
+- **UTF-8** (any string with a letter outside Shift-JIS, and more: see [Characters outside Shift-JIS](#characters-outside-shift-jis)): each letter
+  takes its own width and lines break **between words**, or between ideographs following the Japanese and Chinese punctuation rules. A
+  word longer than the line is cut. There is no need for `%N` except where you want a new line.
+
+With the default layout the main window holds **3 lines** per page. When a page in UTF-8 doesn't fit, its letters shrink, all by the same
+amount, until it does; it still reads better as two pages. A longer text needs a new page: copy the whole block (from `45` to `49`), and see
+[Line numbers and saves](#line-numbers-and-saves) for the number of the new `45`. A name wider than its plate shrinks too, and so does a
+menu with a choice wider than its row. The script can move and resize windows (`4c`, `68`) and change the font size (`4b`), so some scenes
+differ: try them.
+
+Players can also enlarge the dialogue ([Text size](options.md#text-size)); it applies to mods with nothing to do on their side.
 
 ### Line numbers and saves
 
@@ -386,22 +393,44 @@ rest of the script uses.
 
 ## Characters outside Shift-JIS
 
-The game's font only has Shift-JIS (Japanese, ASCII, Greek, Cyrillic). When the text has other characters
-(`á é ñ ü ¿ ¡ ç ß`...), `ensamblar` gives each one a free code and writes `gaiji.txt` next to `sn.bin`:
+Write the script in UTF-8 with whatever letters the language needs. There is no limit to how many, and no codes to assign: Latin with any
+accent, Greek, Cyrillic, Korean, simplified or traditional Chinese, symbols... Names, choices, the history, the text of a save and the
+texthooker get them too.
 
-- narrow characters (Latin letters, punctuation) take the half-width katakana codes the script doesn't use
-  (61 of them; half a cell, like ASCII);
-- the rest take the user-defined codes (`F040`..., up to 1880, a full cell).
+**Which strings change.** A string made only of characters the game has stays in Shift-JIS and is drawn exactly as in the original. These
+go in UTF-8 instead, with proportional letters:
 
-ccrt draws them with a font from the mod: put any TrueType/OpenType file in the mod as `font.ttf`,
-`font.otf` or `font.ttc`. They are scaled, thickened and outlined to match the game's font (cap height,
-x-height, stroke and outline measured on `font48.xtx`), so a plain sans-serif such as Noto Sans works well.
-Without the font they are blank; the history, the texthooker and Yomitan get the real characters either
-way.
+- strings with any character outside Shift-JIS (`á ñ ¿ ł 한 们`...);
+- strings with Greek or Cyrillic words (Shift-JIS has those alphabets, but in full-width cells);
+- if the script has any of those, or the mod's folder has a `font.ttf`, also the strings with Latin letters or digits and no
+  Japanese, so that the whole translation looks the same. **A translation into plain English** has nothing outside Shift-JIS: put a
+  `font.ttf` in the output folder *before* building to get proportional letters and word wrapping.
 
-`gaiji.txt` is plain text, one `code=character` per line (`A1=á`, `F040=…`). `ensamblar` writes it; it can
-also be written by hand for a `sn.bin` made with other tools. If a language needs more than 61 narrow
-characters, the rest go to full cells and look wider than ASCII.
+**Fonts.** Each letter comes from the first of these that has it:
+
+1. `font.ttf` (or `.otf`, `.ttc`) in the mod;
+2. for ideographs, kana and other full-width characters, the game's own font;
+3. `respaldo.ttf` (or `.otf`, `.ttc`) in the mod, for what the first one lacks;
+4. the file in `fuente_respaldo=` of the player's `ccrt.ini`;
+5. the system's fonts (Segoe UI, Noto, DejaVu, Malgun, YaHei...), opened only when a letter needs them: the first time can pause the
+   game for a moment, about 0.4 s with many big fonts installed;
+6. a box, if nobody has it.
+
+So a mod works without a font on most systems, but it looks different on each one, and **the browser has no system fonts**: ship a
+`font.ttf` whose license allows it. In simplified Chinese ship one too, or the characters Japanese shares come from the game's font and the
+rest from another. Fonts are scaled to the height of the game's letters and get its outline, so a plain sans-serif such as Noto Sans works
+well. Only outlines are used: color emoji have none and come from another font or not at all.
+
+**Not shaped.** Combining marks go over or under their letter. Arabic, Hebrew, Devanagari and other Indic scripts, Thai and Khmer are
+drawn letter by letter, **left to right**, without joining or reordering: nothing breaks and the texthooker gets the right text, but they
+don't read correctly on the screen. Thai and Khmer have no spaces between words, so put them (or U+200B) where a line can break.
+
+**In the file.** A string in UTF-8 goes between two `0xFF` bytes, which exist in neither encoding; the text before, after and between
+pairs is Shift-JIS. Only ccrt knows them: a mod **for `cc.exe` too** can't have any string in UTF-8. `savedata.bin` doesn't change: saves keep how many instructions ran, not the letters.
+
+**Older mods with `gaiji.txt`** keep working as they were: each line is `code=character` (`A1=á`, `F040=…`), and ccrt draws that code with
+the mod's `font.ttf` in a fixed-width cell. The tools no longer write that file. To convert such a mod, disassemble its `sn.bin` with the
+`gaiji.txt` next to it (the letters come out right) and build it again; the old `gaiji.txt` is deleted if no string uses its codes.
 
 ## Troubleshooting
 
@@ -412,8 +441,10 @@ characters, the rest go to full cells and look wider than ASCII.
   that something still jumps to (the assembler says so), a block missing its `4a` (no click wait) or
   `49` (text piles up), or a `44`, `71` or `36` without the instruction that has to follow it.
 - **`demasiadas instrucciones sin ceder` in the terminal:** a loop that never waits. Put a `3c 1` (wait one frame) inside.
-- **Boxes or blanks instead of letters:** missing `font.ttf` in the same mod as `gaiji.txt`, or a font
-  without those characters.
+- **Boxes instead of letters:** no font has them. Add a `font.ttf` or `respaldo.ttf` that does. In a mod with `gaiji.txt`, blanks mean
+  that its `font.ttf` is missing.
+- **Wide, evenly spaced letters cut in the middle of a word:** the string is still in Shift-JIS; put a `font.ttf` in the output folder and
+  build again.
 - **Loading a save goes to the wrong place:** a save from before the script change, or made in a game started with `-s`;
   start a new game.
 

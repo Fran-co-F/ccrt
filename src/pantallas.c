@@ -4,6 +4,7 @@
 #include "app.h"
 #include "fx.h"
 #include "movie.h"
+#include "nitido.h"
 #include "pruebas.h"
 #include "render.h"
 #include "snd.h"
@@ -11,9 +12,7 @@
 void pantalla_mostrar(App *a, void (*dibujar)(App *a), const char *prefijo)
 {
     snd_update();
-    SDL_SetRenderTarget(ren, frame_tex);
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    SDL_RenderClear(ren);
+    nitido_lienzo(frame_tex);
     dibujar(a);
     pruebas_captura(a->pr, a->frame, prefijo);
     present();

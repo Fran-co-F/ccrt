@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "nitido.h"
 #include "arc.h"
 #include "img.h"
 #include <math.h>
@@ -142,8 +143,20 @@ static SDL_Texture *hsl_variant(Sheet *s, int k, float hue, float sat, float lig
     return t;
 }
 
-// La textura de un id de sheet_quad, con su variante de color; NULL si no está
-static SDL_Texture *variante(Sheet *s, int id, int *cual)
+void ui_sobre_letras(const SDL_Vertex *v, int n)
+{
+    float x0 = v[0].position.x, y0 = v[0].position.y, x1 = x0, y1 = y0;
+    for (int i = 1; i < n; i++) {
+        x0 = fminf(x0, v[i].position.x);
+        y0 = fminf(y0, v[i].position.y);
+        x1 = fmaxf(x1, v[i].position.x);
+        y1 = fmaxf(y1, v[i].position.y);
+    }
+    nitido_imagen(x0, y0, x1 - x0, y1 - y0);
+}
+
+// La textura de ese id (con su variante de color) y su índice en la hoja; NULL si no hay
+static SDL_Texture *de_id(Sheet *s, int id, int *cual)
 {
     int k = id >= 30000 ? id - 30000 : id >= 20000 ? id - 20000 : id >= 10000 ? id - 10000 : id;
     if (k < 0 || k >= s->n || !s->tex[k]) return NULL;
@@ -159,15 +172,32 @@ static SDL_Texture *variante(Sheet *s, int id, int *cual)
         if (!s->dim[k]) s->dim[k] = hsl_variant(s, k, 0, 0, -0.2f);
         t = s->dim[k];
     }
+    *cual = k;
     return t;
+}
+
+void sheet_quad_alto(Sheet *s, int id, float x, float y, float h)
+{
+    int k;
+    SDL_Texture *t = de_id(s, id, &k);
+    if (!t) return;
+    const float w = s->w[k], alto = s->h[k], b = 8;
+    const float py[4] = {0, b, h - b, h}, ty[4] = {0, b, alto - b, alto};
+    nitido_imagen(x, y, w, h);
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < 3; i++) {
+        SDL_FRect de = {0, ty[i], w, ty[i + 1] - ty[i]}, a = {x + D3D_OFS, y + py[i] + D3D_OFS, w, py[i + 1] - py[i]};
+        SDL_RenderTexture(ren, t, &de, &a);
+    }
 }
 
 void sheet_boton(Sheet *s, int id, const BotonCorte *c, float x, float y, float w, float h)
 {
     int k;
-    SDL_Texture *t = variante(s, id, &k);
+    SDL_Texture *t = de_id(s, id, &k);
     if (!t) return;
     float punta = fminf(c->punta * h / c->alto, w / 2);
+    nitido_imagen(x, y, w, h);
     SDL_FRect o = {c->x1 - c->punta, c->y0, c->punta, c->alto}, liso = {c->liso, c->y0, 1, c->alto};
     SDL_FRect izq = {x, y, punta, h}, medio = {x + punta, y, w - 2 * punta, h}, der = {x + w - punta, y, punta, h};
     SDL_RenderTextureRotated(ren, t, &o, &izq, 0, NULL, SDL_FLIP_HORIZONTAL);
@@ -178,7 +208,7 @@ void sheet_boton(Sheet *s, int id, const BotonCorte *c, float x, float y, float 
 void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb)
 {
     int k;
-    SDL_Texture *t = variante(s, id, &k);
+    SDL_Texture *t = de_id(s, id, &k);
     if (!t) return;
     float w = s->w[k], h = s->h[k], cx = x + w / 2, cy = y + h / 2;
     float c = cosf(ang), sn = sinf(ang);
@@ -195,12 +225,14 @@ void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, cons
         v[i].tex_coord.y = py[i] / h;
     }
     int idx[6] = {0, 1, 2, 0, 2, 3};
+    ui_sobre_letras(v, 4);
     SDL_RenderGeometry(ren, t, v, 4, idx, 6);
 }
 
 void ui_fade_rgb(uint8_t r, uint8_t g, uint8_t b, int alpha)
 {
     if (alpha <= 0) return;
+    nitido_imagen(0, 0, 1280, 720);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, r, g, b, (uint8_t)(alpha > 255 ? 255 : alpha));
     SDL_RenderFillRect(ren, NULL);
@@ -214,6 +246,7 @@ void ui_fade(int alpha)
 void ui_rect_rgba(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     SDL_FRect rc = {x, y, w, h};
+    nitido_imagen(x, y, w, h);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, r, g, b, a);
     SDL_RenderFillRect(ren, &rc);
@@ -222,10 +255,10 @@ void ui_rect_rgba(float x, float y, float w, float h, uint8_t r, uint8_t g, uint
 void ui_clip(int x, int y, int w, int h)
 {
     SDL_Rect r = {x, y, w < 0 ? 0 : w, h < 0 ? 0 : h};
-    SDL_SetRenderClipRect(ren, &r);
+    nitido_recorte(&r);
 }
 
 void ui_unclip(void)
 {
-    SDL_SetRenderClipRect(ren, NULL);
+    nitido_recorte(NULL);
 }

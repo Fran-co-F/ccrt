@@ -425,7 +425,7 @@ The window operand of `4a` and the operands of `49` and `6a` are read and ignore
 **Line number.** With the main window, `45`, `46`, `47` and `85` have a line number, which marks the text as read for "skip read
 text". 65535 is none: it isn't marked, and seen-only skip doesn't stop at it.
 
-**In the text**, `%N` is a line break. Lines break by character when the next one doesn't fit. With the usual size, a half-width
+**In the text**, `%N` is a line break. Lines break by character when the next one doesn't fit. `0xFF` switches between Shift-JIS and UTF-8 (only ccrt, for mods: see [mods.md](mods.md#characters-outside-shift-jis)); those texts break between words. With the usual size, a half-width
 character takes 18 pixels and a line 38.
 
 | `4b` size | 0 | 2 | 3 | 4 | 5 | 9 | other |

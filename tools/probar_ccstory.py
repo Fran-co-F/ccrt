@@ -242,9 +242,9 @@ def main():
         if st.armar(solo, j)[0] != j.dec:
             mal("con una sola escena no da los mismos bytes")
 
-        # un sn.bin con su gaiji.txt se lee con las letras que son (las de BASE tienen «í», «é» y «¿»)
+        # las letras fuera de Shift-JIS vuelven (las de BASE tienen «í», «é» y «¿»)
         if not any("¿Quién?" in l for l in st.leer_lineas(os.path.join(g, "001.scene"))):
-            mal("no lee el gaiji.txt")
+            mal("no vuelven las letras en UTF-8")
         ejemplos(j, mal)
 
         # todas las órdenes, una vez, con valores distintos

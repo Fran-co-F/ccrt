@@ -68,6 +68,47 @@ Numbers count frames (60 per second). With `-a` or `-f` gamepads aren't opened (
 | `-T n` | TITLE at frame `n` and "Yes" 30 frames later |
 | `-v` | prints every text line, the choices and unimplemented instructions. **Shows the story** |
 
+## Text
+
+These are not in the original. They live in `ccrt.ini` (`~/.config/ccrt/` on Linux), never in `savedata.bin`.
+
+| Key | Values | What it does |
+|---|---|---|
+| `texto_nitido` | `1` (default), `0` | draws the letters at the window's resolution |
+| `tam_texto` | `100` (default) to `150` | size of the dialogue and the choices, in % |
+| `fuente_respaldo` | path of a `.ttf`, `.otf` or `.ttc` | font for the letters of a mod that neither it nor the game has ([mods.md](mods.md#characters-outside-shift-jis)) |
+
+### Sharp text
+
+The game draws everything at 1280x720 and the finished frame goes through the scaling filter, letters included. With `texto_nitido=1` the
+picture still does, but the letters are drawn apart, at the real size of the window: the original's font, with its same cells of 48x48 pixels, its
+sampling and its shader, just evaluated on more pixels. Nothing moves: every letter stays in its place.
+
+- **At 1280x720 or less it does nothing**, and the frame is the same as without it, pixel for pixel.
+- The letters keep their place in the stack: menus, pictures and fades on top of them cover them, and transitions, the fade of the menus, save
+  thumbnails and texthooker screenshots treat them as part of the picture. In the falling pieces transition (`shatter`) the letters of the old
+  screen travel at 1280x720 in the pieces.
+- It covers all text: dialogue, names, choices, the history, saving, options.
+- The cells have 48 pixels, and a letter of the dialogue takes 41 at 1280x720: 82 at 1440p and 123 at 4K. So at 1440p there is more detail
+  to show than at 720p; beyond that the outlines are only smoother, not finer.
+- It needs a renderer with custom blend modes: all of SDL's except `software`, where the text is drawn as always.
+
+### Text size
+
+`tam_texto` enlarges the dialogue and the choices: 115, 130 and 150 are the values meant for a menu, but any number from 100 to 150 works.
+At 100 everything is as in the original. The text window doesn't grow, so:
+
+- A page that doesn't fit at that size gets the largest one that does, and **the whole page has the same size**, also when it goes on after a
+  click. It never goes below the original's size, except for mods' pages that didn't fit in the first place.
+- Counting the script's 52,468 pages, 67 don't reach 115 %, 1,220 don't reach 130 %, and 1,825 don't reach 150 %. Of its 100 menus, 2 don't
+  reach 130 %.
+- Letters stay inside the frame and don't touch the cursor that waits for a click. When they need it, the lines start a bit higher.
+- Lines are laid out again: they break between words, or between ideographs with the Japanese punctuation rules, so they don't break where the
+  original did.
+- Names, the history, saving, menus and options keep their size. Saves are the same with any size.
+
+`tools/prueba_tamano.py GAME` checks every page and menu of the script in the four sizes.
+
 ## Passing options on each platform
 
 - **Linux and macOS**: `./ccrt -V 0 "/path/to/game"`, or `./ccrt.sh -V 0` with `tools/local.sh`.

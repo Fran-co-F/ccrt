@@ -13,7 +13,7 @@
 #include "saveload.h"
 #include "snd.h"
 #include "texthooker.h"
-#include "texto_opc.h"
+#include "letras.h"
 
 /* ---- medidas (el panel claro y el oscuro son los del fondo de OPTION) ---- */
 
@@ -163,8 +163,8 @@ static int puerto_ini(void)
 static void probar(int que, int v)
 {
     if (que == PR_FILTRO) escala_elegir(v);
-    else if (que == PR_NITIDO) texto_nitido_poner(v);
-    else if (que == PR_TAM) texto_tam_poner(v);
+    else if (que == PR_NITIDO) letras_aplicar_nitido(v);
+    else if (que == PR_TAM) letras_aplicar_tam(v);
 }
 
 static void poner(Propias *p, int que, int v)

@@ -2,6 +2,7 @@
 #include "album.h"
 #include "exe.h"
 #include "img.h"
+#include "nitido.h"
 #include "save.h"
 #include "snd.h"
 #include <stdio.h>
@@ -439,6 +440,7 @@ static void draw_cg_buf(const Album *a, int buf_idx, int anchored, int alpha128,
                 (float)c->h[i] * scale
             };
             SDL_SetTextureAlphaModFloat(c->tex[i], fa);
+            nitido_imagen(dst.x, dst.y, dst.w, dst.h);
             SDL_RenderTexture(a->ren, c->tex[i], NULL, &dst);
         }
         return;
@@ -455,6 +457,7 @@ static void draw_cg_buf(const Album *a, int buf_idx, int anchored, int alpha128,
         float y0 = (base_y + (float)c->oy[i] - piv_y) * scale + piv_y;
         SDL_FRect dst = {x0 + D3D_OFS, y0 + D3D_OFS, (float)c->w[i] * scale, (float)c->h[i] * scale};
         SDL_SetTextureAlphaModFloat(c->tex[i], fa);
+        nitido_imagen(dst.x, dst.y, dst.w, dst.h);
         SDL_RenderTexture(a->ren, c->tex[i], NULL, &dst);
     }
 }

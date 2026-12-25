@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "cadena.h"
 #include "exe.h"
 #include "plat.h"
 #include "save.h"
@@ -33,7 +34,9 @@ static void slot_snippet(const Vm *vm, const uint8_t *slot, char *out, size_t ou
     // Helper: copiar cadena C terminada en 0 con límite
     #define APPEND_CSTR(src) do { \
         const uint8_t *q_ = (src); \
-        while (q_ < end && *q_ && len + 1 < outsz) out[len++] = (char)*q_++; \
+        if (memchr(q_, 0, (size_t)(end - q_)) && cad_libre((const char *)q_)) \
+            len += cad_copiar(out + len, outsz - len, (const char *)q_); \
+        else while (q_ < end && *q_ && len + 1 < outsz) out[len++] = (char)*q_++; \
         out[len] = 0; \
     } while (0)
 
@@ -48,6 +51,7 @@ static void slot_snippet(const Vm *vm, const uint8_t *slot, char *out, size_t ou
             if (w == 13) {
                 const uint8_t *q = p + 3;
                 if (op == 0x47) APPEND_CSTR(q);
+                if (cad_libre(out) && len + 2 < outsz) { out[len++] = ' '; out[len] = 0; }   // Ana Hola: sin 「 que separe
                 while (q < end && *q) q++;
                 if (q < end) q++;   // salta el NUL
                 if (q < end && *q == 0x44) q += 6;   // salta op 44 (voz) + op 59
@@ -406,7 +410,7 @@ void saveload_draw(const SaveLoad *sl, Sheet *sys0, const Vm *vm, const SlDrawCb
     for (int i = 0; i < 15; i++) {
         int idx = (sl->scroll + i) % SAVE_SLOTS;
         const uint8_t *s = sd_slot(sl->kind, idx);
-        char line[300];
+        char line[1100];
         if (!s || !sd_used(sl->kind, idx)) {
             snprintf(line, sizeof line, "%03d: NO DATA ", idx + 1);
         } else if (sl->disp == 0) {
@@ -420,7 +424,7 @@ void saveload_draw(const SaveLoad *sl, Sheet *sys0, const Vm *vm, const SlDrawCb
             if (nm) snprintf(line, sizeof line, "%03d:%s", idx + 1, nm);
             else snprintf(line, sizeof line, "%03d:\x81|\x81|\x81|\x81|\x81|\x81|", idx + 1);
         } else {
-            char snip[256];
+            char snip[1024];
             slot_snippet(vm, s, snip, sizeof snip);
             snprintf(line, sizeof line, "%03d:%s", idx + 1, snip);
         }
@@ -442,7 +446,7 @@ void saveload_draw(const SaveLoad *sl, Sheet *sys0, const Vm *vm, const SlDrawCb
         const char *nm = sc >= 0 && sc < 45 ? exe_str_table(SCENE_TABLE, sc) : NULL;
         cb->text_box(nm ? nm : "\x81|\x81|\x81|\x81|\x81|\x81|", 96, 462, 628, 35, 0.8095238f, 17.0f, 34.0f, white);
 
-        char snip[512];
+        char snip[2048];
         slot_snippet(vm, sel, snip, sizeof snip);
         if (snip[0]) cb->text_box(snip, 96, 538, 646, 107, 0.8095238f, 17.0f, 34.0f, white);
 
