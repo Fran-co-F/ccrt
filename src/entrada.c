@@ -277,7 +277,7 @@ static void raton(App *a, Entrada *in, UiInput *ui, SDL_Event *e, int in_game)
     a->mx = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x;
     a->my = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y;
     if (in_game && vm->wait == W_CHOICE) {
-        int nh = choice_hit(vm->choice.nopt, a->mx, a->my);
+        int nh = choice_hit(&vm->choice, a->mx, a->my);
         if (nh >= 0 && nh != a->hover) snd_sys_play(4);
         a->hover = nh;
     }

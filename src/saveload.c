@@ -51,6 +51,7 @@ static void slot_snippet(const Vm *vm, const uint8_t *slot, char *out, size_t ou
             if (w == 13) {
                 const uint8_t *q = p + 3;
                 if (op == 0x47) APPEND_CSTR(q);
+                if (cad_libre(out) && len + 2 < outsz) { out[len++] = ' '; out[len] = 0; }   // Ana Hola: sin 「 que separe
                 while (q < end && *q) q++;
                 if (q < end) q++;   // salta el NUL
                 if (q < end && *q == 0x44) q += 6;   // salta op 44 (voz) + op 59

@@ -36,4 +36,5 @@ void present(void);
 
 int choice_y0(int nopt);
 void draw_choice(const Vm *vm, int i, int id, const uint8_t rgba[4]);   // la fila (textura id de sys0) y su texto
-int choice_hit(int nopt, float mx, float my);
+float choice_tam(const Choice *c);
+int choice_hit(const Choice *c, float mx, float my);

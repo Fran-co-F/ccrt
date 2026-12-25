@@ -25,6 +25,7 @@ static bool agregar(Pagina *p, int op, const char *s, int por_letra)
 
 void pagina_agregar(Vm *vm, int wi, int op, const char *s, int por_letra)
 {
+    if (!vm->pag[wi].nt) vm->pag[wi].pedido = letras_tam();
     agregar(&vm->pag[wi], op, s, por_letra);
 }
 
@@ -37,7 +38,7 @@ void pagina_vaciar(Vm *vm)
 {
     for (int i = 0; i < 4; i++) {
         Pagina *p = &vm->pag[i];
-        p->n = p->nt = p->utf8 = p->sucia = p->dy = 0;
+        p->n = p->nt = p->utf8 = p->sucia = p->dy = p->hecha = 0;
         p->tam = 1;
     }
 }
@@ -158,17 +159,14 @@ static Obra medida(Vm *vm, int wi, const Pagina *p, float tam, float ancho)
     return o;
 }
 
-static void sumar(void *u, int op, const char *s) { agregar(u, op, s, 0); }
-
-// El mayor tamaño con el que entra p en la ventana, y cuánto hay que subirla
+// El mayor tamaño (hasta `tam`) con el que entra p en la ventana, y cuánto hay que subirla
 static void elegir(Vm *vm, int wi, const Pagina *p, float *tam, int *dy)
 {
     float x1, y0, y1;
     marco(vm, wi, &x1, &y0, &y1);
     const Window *w = &vm->win[wi];
     float ry = w->ry;
-    int pedido = wi == 1 ? 100 : letras_tam();
-    for (int t = pedido;; t--) {
+    for (int t = (int)lroundf(*tam * 100);; t--) {
         *dy = 0;
         *tam = (float)t / 100;
         if (t <= 100 && !p->utf8) { *tam = 1; return; }   // como el original, entre o no
@@ -186,15 +184,38 @@ static void elegir(Vm *vm, int wi, const Pagina *p, float *tam, int *dy)
     }
 }
 
+// Lo que ya se escribió más cada camino por el que puede seguir la página: vale el tamaño del que menos admite
+typedef struct { Vm *vm; int wi; float tam; int dy; } Eleccion;
+
+static void camino(void *u, const VmTexto *t, int n)
+{
+    Eleccion *e = u;
+    static Pagina todo;
+    todo = e->vm->pag[e->wi];
+    for (int i = 0; i < n; i++) agregar(&todo, t[i].op, t[i].s, 0);
+    int dy;
+    float era = e->tam;
+    elegir(e->vm, e->wi, &todo, &e->tam, &dy);
+    if (e->tam < era || dy < e->dy) e->dy = dy;
+}
+
 void pagina_componer(Vm *vm, int wi)
 {
     Pagina *p = &vm->pag[wi];
     if (vm->replay || vm->skip_jump) { p->sucia = 1; return; }
     p->sucia = 0;
-    static Pagina todo;   // con lo que falta de la página
-    todo = *p;
-    if (wi != 1) vm_adelante(vm, wi, sumar, &todo);
-    elegir(vm, wi, &todo, &p->tam, &p->dy);
+    Eleccion e = {vm, wi, wi == 1 ? 1 : (float)letras_tam() / 100, 0};
+    if (p->hecha && p->pedido == letras_tam()) { e.tam = p->tam; e.dy = p->dy; }
+    if (wi == 1) camino(&e, NULL, 0);
+    else {
+        vm_adelante(vm, wi, camino, &e);
+        float t = e.tam;
+        if (t != 1) { vm_adelante(vm, wi, camino, &e); if (e.tam != t) e.tam = fminf(t, e.tam); }   // dy, con el tamaño que quedó
+    }
+    p->tam = e.tam;
+    p->dy = e.dy;
+    p->hecha = 1;
+    p->pedido = letras_tam();
 
     static VmGlyph antes[VM_GLYPHS];
     int n = 0, k = 0;
@@ -216,8 +237,6 @@ void pagina_componer(Vm *vm, int wi)
 
 void pagina_revisar(Vm *vm)
 {
-    bool otro = vm->pag_pedido != letras_tam();
-    vm->pag_pedido = letras_tam();
     for (int i = 0; i < 4; i++)
-        if (vm->pag[i].sucia || (otro && vm->pag[i].nt && i != 1)) pagina_componer(vm, i);
+        if (vm->pag[i].sucia || (vm->pag[i].nt && vm->pag[i].pedido != letras_tam() && i != 1)) pagina_componer(vm, i);
 }

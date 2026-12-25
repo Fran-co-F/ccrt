@@ -85,8 +85,10 @@ typedef struct {
     int nt;
     int utf8;                // alguno tiene letras en UTF-8
     int sucia;               // falta componerla
+    int pedido;              // letras_tam() con el que está compuesta
     float tam;               // el tamaño que le tocó (1 = el del original)
     int dy;                  // cuánto se corrió para arriba, en píxeles
+    int hecha;               // ya se eligió tam: a mitad de página no vuelve a crecer
 } Pagina;
 
 // Carácter en pantalla (FUN_0040d3a0: lista de 0x28 bytes en 0x500a58).
@@ -131,7 +133,6 @@ typedef struct {
     Slot slot[VM_SLOTS];
     Window win[4];           // 0 = principal, 1 = nombre (13), 2 = 0x46, 3 = 0x47
     Pagina pag[4];           // extra: lo escrito en cada una
-    int pag_pedido;          // extra: letras_tam() con el que están compuestas
     VmGlyph glyph[VM_GLYPHS];
     int nglyph;
     int text_frames;         // DAT_06982518: cuadros que faltan para que termine de aparecer el texto
@@ -252,8 +253,11 @@ typedef void (*VmPonerCelda)(void *u, const uint8_t *p, int x, int y, int delay,
 int vm_renglones(Window *win, const uint8_t *s, int op, int per, VmPonerCelda poner, void *u);
 void vm_salto(Window *win);   // op 48
 // Lo que el guion todavía va a escribir en la ventana wi antes de borrarla, leído desde acá sin ejecutarlo.
-// Para en la primera instrucción que puede cambiar el rumbo o la ventana. s = "" con op 48.
-void vm_adelante(Vm *vm, int wi, void (*texto)(void *u, int op, const char *s), void *u);
+// En una elección o una condición sigue todas las ramas, y llama a `camino` con los textos de cada una (s = "" con
+// op 48). Para donde se borra la página o cambia la ventana.
+typedef struct { int op; const char *s; } VmTexto;
+typedef void (*VmCamino)(void *u, const VmTexto *t, int n);
+void vm_adelante(Vm *vm, int wi, VmCamino camino, void *u);
 
 // Shift-JIS del guion -> UTF-8 (%N = salto de línea)
 void vm_sjis_to_utf8(const char *in, char *out, size_t outsz);

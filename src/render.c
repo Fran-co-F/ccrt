@@ -427,10 +427,11 @@ void draw_sjis_line(const char *sjis, float x, float y, float scale, float adv, 
 void draw_sjis_box(const char *sjis, float x, float y, float w, float h, float scale, float adv, float lh,
                           const uint8_t rgba[4])
 {
-    ui_clip((int)floorf(x), (int)floorf(y), (int)ceilf(w), (int)ceilf(h));
+    const int asoma = cad_libre(sjis) ? 8 : 0;   // sus letras salen de la celda: acentos arriba, colas abajo
+    ui_clip((int)floorf(x) - asoma, (int)floorf(y) - asoma, (int)ceilf(w) + 2 * asoma, (int)ceilf(h) + 2 * asoma);
     const uint8_t *p = (const uint8_t *)sjis;
     float cx = x, cy = y;
-    float k = nitido_texto(x, y, w, h);
+    float k = nitido_texto(x - (float)asoma, y - (float)asoma, w + 2 * (float)asoma, h + 2 * (float)asoma);
     if (cad_libre(sjis)) {
         Trazo t = {x, y, scale, k, h - lh * 0.5f, rgba};
         Pluma pl = {0};
@@ -542,35 +543,42 @@ int choice_y0(int nopt)
     return y0 < 0x18 ? 0x18 : y0;
 }
 
-// Con la letra agrandada (letras.h) las filas son más altas, alrededor del mismo centro; el paso no cambia
-static float choice_alto(void) { return 48.0f + (float)(letras_tam() - 100) * 0.36f; }
+// El tamaño del texto de las opciones, uno para todas: el mayor hasta el pedido (letras.h) con el que entran en su
+// fila de 960. 0 = como el original.
+float choice_tam(const Choice *c)
+{
+    int propia = letras_tam() > 100;
+    for (int k = 0; k < c->nopt; k++) propia |= cad_libre(c->sjis[k]);
+    if (!propia) return 0;
+    float ancho = 1, t = (float)letras_tam() / 100;
+    for (int k = 0; k < c->nopt; k++) ancho = fmaxf(ancho, componer_ancho(c->sjis[k], 0.85714287f));
+    return ancho * t > 928 ? 928 / ancho : t;
+}
+
+// Con la letra agrandada las filas son más altas, alrededor del mismo centro; el paso no cambia
+static float choice_alto(float t) { return t > 1 ? 48 + (t - 1) * 36 : 48; }
 
 void draw_choice(const Vm *vm, int i, int id, const uint8_t rgba[4])
 {
     const Choice *c = &vm->choice;
     const char *s = c->sjis[i];
     float by = (float)(choice_y0(c->nopt) + i * 72);
-    int propia = letras_tam() > 100;
-    for (int k = 0; k < c->nopt; k++) propia |= cad_libre(c->sjis[k]);
-    if (!propia) {
+    float t = choice_tam(c), h = choice_alto(t);
+    if (t == 0) {
         sheet_quad(&sys0, id, 0, by, 1, 0, NULL);
         float tx = 640.0f - (float)(strlen(s) * 18 / 2);
         draw_sjis_line(s, tx, by + 4, 0.85714287f, 18.0f, rgba);
         return;
     }
-    // el mayor tamaño con el que entran todas en una fila de 960
-    float ancho = 1, t = (float)letras_tam() / 100;
-    for (int k = 0; k < c->nopt; k++) ancho = fmaxf(ancho, componer_ancho(c->sjis[k], 0.85714287f));
-    if (ancho * t > 928) t = 928 / ancho;
-    float h = choice_alto();
     sheet_quad_alto(&sys0, id, 0, by + 24 - h / 2, h);
     draw_sjis_line(s, 640.0f - componer_ancho(s, 0.85714287f * t) / 2, by + 24.5f - 20.5f * t, 0.85714287f * t, 18.0f * t, rgba);
 }
 
 // Hitboxes de elecciones (0x430a30.c:1675): x=160, w=960, h=48, paso 72
-int choice_hit(int nopt, float mx, float my)
+int choice_hit(const Choice *c, float mx, float my)
 {
-    float mas = (choice_alto() - 48.0f) / 2;
+    int nopt = c->nopt;
+    float mas = (choice_alto(choice_tam(c)) - 48) / 2;
     if (mx < 160.0f || mx >= 160.0f + 960.0f || nopt <= 0) return -1;
     int y0 = choice_y0(nopt);
     for (int i = 0; i < nopt; i++) {

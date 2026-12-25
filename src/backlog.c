@@ -405,7 +405,10 @@ void backlog_draw(const Backlog *bl, Sheet *sys0, const Vm *vm, const SlDrawCb *
     }
 
     // Líneas visibles recortadas en (0, 293, 1280, 380) (cc.asm:62002-62006)
-    ui_clip(0, 293, 1280, 380);
+    bool libre = false;   // las letras de un mod salen un poco de su renglón: acentos y colas
+    for (int r = 0; r < 10 && bl->scroll + r < bl->nlines; r++) libre |= cad_libre(bl->lines[bl->scroll + r].sjis);
+    if (libre) ui_clip(0, 285, 1280, 396);
+    else ui_clip(0, 293, 1280, 380);
     for (int r = 0; r < 10; r++) {
         int li = bl->scroll + r;
         if (li >= bl->nlines) break;

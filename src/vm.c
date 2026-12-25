@@ -919,25 +919,60 @@ static int skip_args(Vm *vm, int op)
 
 static void jump(Vm *vm, uint32_t to) { vm->pc = to; }
 
-void vm_adelante(Vm *vm, int wi, void (*texto)(void *u, int op, const char *s), void *u)
+// Un camino del guion desde vm->pc, agregando lo suyo a c. Donde se abre (elección, condición) sigue cada rama.
+#define ADELANTE_CAMINOS 32
+typedef struct { Vm *vm; int wi, caminos, pasos; VmCamino fin; void *u; VmTexto t[128]; } Adelante;
+
+static void adelante(Adelante *a, int n, int hondo)
 {
-    uint32_t era = vm->pc, fin = vm->scene_len[vm->scene];
-    for (int i = 0; i < 4000 && vm->pc < fin; i++) {
+    Vm *vm = a->vm;
+    const uint32_t fin = vm->scene_len[vm->scene];
+    while (vm->pc < fin && n < 128 && a->pasos++ < 20000) {
         int op = *ip(vm);
         vm->pc++;
         if (op == 0xff) continue;
         if (op == 0x01) { vm->pc = rd32(ip(vm)); continue; }
-        if (op <= 0x0e || op == 0x31 || op == 0x32 || op == 0x54 || op == 0x49 || op == 0x4b || op == 0x4c || op == 0x68 ||
-            op == 0x6e) break;
+        if (op >= 0x06 && op <= 0x0d) {
+            vm->pc += op <= 0x0b ? 4 : 2;
+            uint32_t otro = rd32(ip(vm)), sigue = vm->pc + 4;
+            if (a->caminos < ADELANTE_CAMINOS && hondo < 24) { vm->pc = otro; adelante(a, n, hondo + 1); }
+            vm->pc = sigue;
+            continue;
+        }
+        if (op == 0x31 || op == 0x32 || op == 0x54) {
+            opnd(vm);
+            int cuantas = opnd(vm);
+            opnd(vm);
+            for (int i = 0; i < cuantas && vm->pc < fin; i++) {
+                uint32_t a_donde = rd32(ip(vm) + 6);
+                vm->pc += 10;
+                opstr(vm);
+                uint32_t era = vm->pc;
+                if (a_donde && a->caminos < ADELANTE_CAMINOS && hondo < 24) { vm->pc = a_donde; adelante(a, n, hondo + 1); }
+                vm->pc = era;
+            }
+            continue;
+        }
+        if (op <= 0x0e || op == 0x49 || op == 0x4b || op == 0x4c || op == 0x68 || op == 0x6e) break;
         if (op == 0x45 || op == 0x46 || op == 0x47 || op == 0x85) {
             int16_t w = opnd(vm);
             if (w == 10 || w == -1) opnd(vm);
             const char *s = opstr(vm);
-            if (win_index(w) == wi) texto(u, op == 0x46 ? 0x45 : op, s);
+            if (win_index(w) == a->wi) a->t[n++] = (VmTexto){op == 0x46 ? 0x45 : op, s};
         } else if (op == 0x48) {
-            if (win_index(opnd(vm)) == wi) texto(u, op, "");
+            if (win_index(opnd(vm)) == a->wi) a->t[n++] = (VmTexto){op, ""};
         } else if (skip_args(vm, op)) break;
     }
+    a->caminos++;
+    a->fin(a->u, a->t, n);
+}
+
+void vm_adelante(Vm *vm, int wi, VmCamino camino, void *u)
+{
+    static Adelante a;
+    const uint32_t era = vm->pc;
+    a = (Adelante){.vm = vm, .wi = wi, .fin = camino, .u = u};
+    adelante(&a, 0, 0);
     vm->pc = era;
 }
 
