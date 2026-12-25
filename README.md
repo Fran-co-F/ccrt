@@ -122,7 +122,7 @@ finds the line in its BACKLOG and keeps a screenshot of each of the last pages
 game's own without touching them: `bg/123.png`, `vo/11704.ogg`, `sn.bin`, `movie/ED.wmv`... Images as PNG,
 sound in any FFmpeg format. `CCRT_MODS_LOG=1` shows the number of each file in use. `tools/ccstory.py`
 turns the whole script into scenes that read like a screenplay, and back: for translations, and for new pages, choices or
-scenes ([docs/script.md](docs/script.md)). `tools/ccscript.py` does the same with one line per engine instruction. Characters outside Shift-JIS are drawn with a font shipped in the mod. Mods work in
+scenes ([docs/script.md](docs/script.md)). `tools/ccscript.py` does the same with one line per engine instruction. The text can be in any language: UTF-8, letters with their own width, and fonts from the mod or the system. Mods work in
 the browser too. See [docs/mods.md](docs/mods.md) for examples and [docs/opcodes.md](docs/opcodes.md) for every
 script instruction.
 
