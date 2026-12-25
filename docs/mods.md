@@ -12,8 +12,20 @@ Each mod is a folder inside a mods folder. ccrt looks in:
   `%APPDATA%\ccrt\ccrt\mods\`).
 
 Mods are applied in alphabetical order of their names: if two ship the same file, the last one wins
-(so number them: `10-translation`, `20-voices`). A mod whose name starts with `-` is disabled. On
-startup ccrt prints each mod it loaded and how many files it has.
+(so number them: `10-translation`, `20-voices`). On startup ccrt prints each mod it loaded and how many
+files it has.
+
+## Turning mods on and off
+
+In the game, **F8** (or **ccrt options** in the OPTION screen) and then **Mods**: the list has every mod found, in the
+order they are applied, each with its switch. The change counts from the next time ccrt starts. No folder is moved or
+renamed: the ones that are off are written in `ccrt.ini`, separated by `/`:
+
+```ini
+mods_apagados=20-voices/30-old interface
+```
+
+A mod whose folder name starts with `-` is off too. The list shows it, but it can only be turned on by renaming it.
 
 ## What goes inside
 
@@ -394,7 +406,7 @@ characters, the rest go to full cells and look wider than ASCII.
 ## Troubleshooting
 
 - **The mod doesn't load:** check the startup output for `mods: ...`; names starting with `-` or `.` are
-  skipped. `CCRT_MODS_LOG=1` prints every file the game reads and whether it came from a mod.
+  skipped, and so are the mods [turned off](#turning-mods-on-and-off) in the options (`mods: ... apagado`). `CCRT_MODS_LOG=1` prints every file the game reads and whether it came from a mod.
 - **A scene breaks after editing it:** `tools/ccscript.py probar` on the original confirms the tool is fine;
   then compare your `script/` with git against the fresh disassembly. The usual causes are a removed label
   that something still jumps to (the assembler says so), a block missing its `4a` (no click wait) or

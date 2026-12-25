@@ -12,6 +12,7 @@
 #include "music.h"
 #include "option.h"
 #include "playlog.h"
+#include "propias.h"
 #include "saveload.h"
 #include "splash.h"
 #include "sysmenu.h"
@@ -29,6 +30,7 @@ typedef struct {
     int click, key_h, key_b, key_v, key_a, key_z, key_space;
     int qsave, qload;                                   // guardado rápido / cargar el último guardado rápido
     int open_sl_mode, open_opt, open_help, open_bl;     // pantallas pedidas desde el juego
+    int open_prop, filtro_dir;                          // extras: F8 (página de ccrt) y, con ella abierta, F9
     int jump_req;                                       // 1 escena siguiente (J / ítem 2), 2 no leído (R / ítem 3)
     int ctrl_held, ctrl_edge;                           // bit 0x200 en 0x67cf5e0 / 0x67cf5e4 (Ctrl o RB del mando)
     int hold_up, hold_down, hold_left, hold_right;      // direcciones mantenidas del mando (desplazar CG en ALBUM)
@@ -67,8 +69,10 @@ typedef struct {
     Album alb;
     Music mus;
     PlayLog pl;
+    Propias prop;        // opciones de ccrt: queda abierta encima del título, de OPTION o del juego
+    int soltar;          // al cerrarla con el botón o el dedo abajo: no lo ve la pantalla de atrás
     SlDrawCb sl_cb;
-    int in_splash, in_title, in_menu, in_sl, in_opt, in_help, in_bl, in_es, in_alb, in_mus, in_pl;
+    int in_splash, in_title, in_menu, in_sl, in_opt, in_help, in_bl, in_es, in_alb, in_mus, in_pl, in_prop;
 
     // Estado del juego (FUN_00430a30)
     int chend_fade;      // op 39 subcomando 26: DAT_06981ae0 del estado 0x39 (-1 = nada)
@@ -88,7 +92,7 @@ typedef struct {
 static inline int app_in_game(const App *a)
 {
     return !a->in_splash && !a->in_title && !a->in_menu && !a->in_sl && !a->in_opt && !a->in_help && !a->in_bl &&
-           !a->in_es && !a->in_alb && !a->in_mus && !a->in_pl && !a->tconf && !a->jump_mode;
+           !a->in_es && !a->in_alb && !a->in_mus && !a->in_pl && !a->in_prop && !a->tconf && !a->jump_mode;
 }
 
 // main.c
@@ -113,6 +117,8 @@ void entrada_rumble(uint8_t lo, uint8_t hi);
 int pantallas_cuadro(App *a, Entrada *in);
 // dibujo común de las pantallas de sistema: limpiar, dibujar, captura de prueba y presentar
 void pantalla_mostrar(App *a, void (*dibujar)(App *a), const char *prefijo);
+// abrir la página de opciones de ccrt encima de lo que haya; 0 si no se pudo
+int pantalla_propias(App *a);
 
 // juego.c
 void juego_cuadro(App *a, Entrada *in);

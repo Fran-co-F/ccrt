@@ -6,7 +6,7 @@
 #include "ui.h"
 #include "vm.h"
 
-enum { OPT_ACT_NONE = 0, OPT_ACT_CLOSE };
+enum { OPT_ACT_NONE = 0, OPT_ACT_CLOSE, OPT_ACT_CCRT };   // CCRT: el botón de la página de ccrt (propias.c)
 
 typedef struct {
     Sheet sh;         // sys.cpk #4 (hoja de texturas de OPTION)
@@ -14,7 +14,7 @@ typedef struct {
     int sel[3];       // DAT_067cf2a0..a8: ítem seleccionado en cada pestaña
     int focus;        // DAT_067cf294: 0 ítems, 1 pestañas, 2 botones de reinicio, 3 BACK
     int tab_sel;      // DAT_067cf290: pestaña enfocada (0..2) cuando focus == 1
-    int reset_sel;    // DAT_067cf28c: 0 reiniciar pestaña, 1 reiniciar todo cuando focus == 2
+    int reset_sel;    // DAT_067cf28c: 0 reiniciar pestaña, 1 reiniciar todo cuando focus == 2 (2: el botón de ccrt)
     int dragging;     // índice de barra deslizable arrastrada (-1 ninguna)
     int hover;        // hitbox de 0x4c97d8 bajo el mouse (-1 ninguna)
     int pressed;      // hitbox apretada (-1 ninguna)
@@ -25,6 +25,10 @@ typedef struct {
 
 // Aplicar configuración de audio y texto de savedata.bin al motor (FUN_00422db0)
 void option_apply(Vm *vm);
+
+// Extra: el botón «ccrt options» a la derecha de los de reiniciar. Sin esto (las pruebas) la pantalla es la del
+// original, píxel a píxel.
+void option_boton_ccrt(int si);
 
 int option_open(Option *opt, int from_title);
 void option_close(Option *opt);

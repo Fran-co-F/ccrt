@@ -1,7 +1,7 @@
 # ccrt text protocol (for yomiocr, Yomitan and Anki)
 
 ccrt opens a WebSocket server on `127.0.0.1:6677` (port configurable with `texthooker=` in
-`~/.config/ccrt/ccrt.ini`; `0` turns it off). It only listens on this machine. It has two channels,
+`~/.config/ccrt/ccrt.ini`; `0` or a port with a `-` in front turns it off, as the options page does). It only listens on this machine. It has two channels,
 depending on the path the client connects to.
 
 ## `ws://127.0.0.1:6677/` — plain text

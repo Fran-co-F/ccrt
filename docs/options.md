@@ -7,6 +7,38 @@ ccrt [options] [game folder]
 The game folder is the one holding `cc.exe` and `data/`. When it isn't given, the `CCRT_GAME` variable is
 used (`ccrt.sh` takes it from `tools/local.sh`); on Android, `files/juego`. `ccrt -h` prints this list.
 
+## The ccrt options page
+
+What ccrt adds to the original can be changed inside the game, without editing `ccrt.ini`. Open the page with **F8**
+(in the game when OPTION also opens, on the title, on the system menu or on OPTION) or with the **ccrt options** button
+at the bottom of the OPTION screen, which is also the way in with a gamepad or a touch screen. Closing it goes back to
+the same place.
+
+| Row | Key in `ccrt.ini` | Values | When it applies |
+|---|---|---|---|
+| Image filter | `filtro` | the filters of this computer ([list](../README.md#extras-the-original-doesnt-have)) | when chosen |
+| Sharp text | `texto_nitido` | `1` (default), `0` | when chosen |
+| Text size | `tam_texto` | `100` (default), `115`, `130`, `150` (percent) | when chosen |
+| Texthooker | `texthooker` | the port (default `6677`); with a `-` in front, off | on OK |
+| Page pictures | `capturas_historial` | `0`, `8`, `16` (default), `32`, `64` | on OK |
+| Clipboard | `portapapeles` | `1`, `0` (default) | on OK |
+| Mods | `mods_apagados` | the mods that are off, separated by `/` ([mods.md](mods.md#turning-mods-on-and-off)) | the next time ccrt starts |
+
+- **OK** saves and closes. **CANCEL**, Esc, Backspace, right click, B on the gamepad, two fingers, Back on Android and F8
+  put everything back as it was.
+- Keyboard and gamepad: up and down choose the row, left and right the value, Enter or A changes it or opens its list.
+  F9 changes the filter, and here it is only saved with OK.
+- Lists longer than the panel scroll with the wheel, by dragging them or their bar, and with Page Up and Page Down (LB
+  and RB).
+- Turning the texthooker off keeps its port in the file (`texthooker=-7000`). Changing only the pictures or the clipboard
+  doesn't disconnect anybody. If the port is taken, the page says so.
+- Only the lines that changed are written: comments, other keys and the order of `ccrt.ini` stay. Other values typed by
+  hand (`tam_texto=120`, `capturas_historial=20`) are kept until another one is chosen.
+- In the browser there is no Texthooker or Page pictures row, because a page can't open a server
+  ([platforms.md](platforms.md#building-for-the-browser)).
+
+These are only in the file: `juego` (game folder), `partidas` (save folder) and, on Android, `archivos_compartidos`.
+
 ## For playing or manual testing
 
 | Option | What it does |
@@ -71,4 +103,4 @@ Tests (details in [AGENTS.md](../AGENTS.md)): `CCRT_NODRAW`, `CCRT_NOSOUND`, `CC
 `CCRT_SEMILLA`, `CCRT_FECHA`, `CCRT_STATE_DUMP`, `CCRT_AUDIO`, `CCRT_CHOICE_LOG`, `CCRT_CHOICE_SEED`,
 `CCRT_RUTA`, `CCRT_SALTO`, `CCRT_GUIA`, `CCRT_COVER`, `CCRT_OPEN`, `CCRT_MOUSE`, `CCRT_HUE`,
 `CCRT_MOVIE_FRAMES`, `CCRT_MOVIE_SHOT`, `CCRT_SAVE_BEFORE_MOVIE`, `CCRT_DEBUG_AUDIO`, `CCRT_VENTANA`,
-`CCRT_VENTANA_SHOT`, `CCRT_VENTANA_CUADRO`.
+`CCRT_VENTANA_SHOT`, `CCRT_VENTANA_CUADRO`, `CCRT_ENTRADAS`, `CCRT_BOTON`, `CCRT_FONDO_LISO`.

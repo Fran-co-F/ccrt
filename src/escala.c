@@ -527,11 +527,18 @@ static const char *nombre_visible(const char *n)
     return n;
 }
 
+int escala_cuantos(void) { return n_opc; }
+const char *escala_nombre(int i) { return nombre_visible(opc[i].nombre); }
+int escala_es_shader(int i) { return opc[i].tipo == F_MPV; }
+int escala_actual(void) { return actual; }
+void escala_elegir(int i) { if (i >= 0 && i < n_opc) actual = i; }
+int escala_guardar(void) { return conf_set("filtro", opc[actual].nombre); }
+
 void escala_ciclar(int dir)
 {
     if (n_opc < 2) return;
     actual = (actual + dir + n_opc) % n_opc;
-    conf_set("filtro", opc[actual].nombre);
+    escala_guardar();
     snprintf(aviso, sizeof aviso, "Filter: %s", nombre_visible(opc[actual].nombre));
     aviso_hasta = SDL_GetTicks() + 2000;
 }

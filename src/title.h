@@ -42,6 +42,8 @@ int title_init(Title *t, int have_saves, int have_quick);
 // Un cuadro de lógica; devuelve una acción TITLE_*.
 int title_frame(Title *t, const UiInput *in);
 void title_draw(Title *t);
+// Esperando que se elija algo, sin fundidos (se puede abrir otra pantalla encima)
+int title_quieto(const Title *t);
 // Volver a la pantalla después de una pantalla secundaria (carga/opción) que no cargó nada
 void title_back(Title *t);
 // Volver al submenú EXTRA desde una pantalla extra (0 EXTRA STORY, 1 DIARY, 2 ALBUM, 3 MUSIC, 4 PLAYING LOG)

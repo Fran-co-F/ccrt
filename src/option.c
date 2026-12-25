@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "exe.h"
+#include "propias.h"
 #include "save.h"
 #include "snd.h"
 
@@ -167,12 +168,20 @@ static int hitbox_enabled(int tab, int h)
     return i >= 0 && i < n;
 }
 
+// Botón de la página de ccrt (no está en el original): sigue la fila de los de reiniciar, a la misma distancia
+#define H_CCRT 0x2a
+#define CCRT_X 780
+#define CCRT_Y 672
+static int con_ccrt;
+void option_boton_ccrt(int si) { con_ccrt = si; }
+
 static int option_hitbox(int tab, float mx, float my)
 {
     for (int h = 0; h < 0x2a; h++) {
         if (!hitbox_enabled(tab, h)) continue;
         if (exe_hitbox_at(HIT_OPTION, h, mx, my)) return h;
     }
+    if (con_ccrt && mx >= CCRT_X && mx < CCRT_X + 272 && my >= CCRT_Y && my < CCRT_Y + 40) return H_CCRT;
     return -1;
 }
 
@@ -308,8 +317,8 @@ int option_frame(Option *opt, const UiInput *in, Vm *vm)
             opt->tab_sel = h;
             snd_sys_play(4);
         }
-    } else if (h == 3 || h == 4) {
-        int rs = h - 3;
+    } else if (h == 3 || h == 4 || h == H_CCRT) {
+        int rs = h == H_CCRT ? 2 : h - 3;
         if (opt->focus != 2 || opt->reset_sel != rs) {
             opt->focus = 2;
             opt->reset_sel = rs;
@@ -419,7 +428,8 @@ int option_frame(Option *opt, const UiInput *in, Vm *vm)
             opt->tab_sel = (opt->tab_sel + (dir > 0 ? 1 : 2)) % 3;
             snd_sys_play(4);
         } else if (opt->focus == 2) {
-            opt->reset_sel ^= 1;
+            if (con_ccrt) opt->reset_sel = (opt->reset_sel + 3 + dir) % 3;
+            else opt->reset_sel ^= 1;
             snd_sys_play(4);
         }
         return OPT_ACT_NONE;
@@ -432,15 +442,19 @@ int option_frame(Option *opt, const UiInput *in, Vm *vm)
     }
 
     // Confirmar (Enter / clic en pestaña o botón de reinicio)
-    if (in->ok || (in->click && h >= 0 && h < 5)) {
+    if (in->ok || (in->click && ((h >= 0 && h < 5) || h == H_CCRT))) {
         if (in->click && h >= 0 && h < 3) { opt->focus = 1; opt->tab_sel = h; }
         else if (in->click && (h == 3 || h == 4)) { opt->focus = 2; opt->reset_sel = h - 3; }
+        else if (in->click && h == H_CCRT) { opt->focus = 2; opt->reset_sel = 2; }
 
         if (opt->focus == 1) {
             if (opt->tab != opt->tab_sel) {
                 opt->tab = opt->tab_sel;
                 snd_sys_play(6);
             }
+        } else if (opt->focus == 2 && opt->reset_sel == 2) {
+            snd_sys_play(1);
+            return OPT_ACT_CCRT;
         } else if (opt->focus == 2) {
             snd_sys_play(1);
             opt->confirm = opt->reset_sel == 0 ? 1 : 2;
@@ -475,6 +489,8 @@ void option_draw(Option *opt, Sheet *sys0, const SlDrawCb *cb)
         int id1 = opt->pressed == 4 ? 20000 + 0x4b : foc1 ? 0x4b : 0x4a;
         sheet_quad(&opt->sh, id1, 438, 672, 1, 0, NULL);
     }
+    if (con_ccrt)
+        propias_boton(&opt->sh, "ccrt options", CCRT_X, CCRT_Y, opt->focus == 2 && opt->reset_sel == 2, opt->pressed == H_CCRT);
 
     // 4. Pestañas (FUN_00412340: x = 0x58 + i*0xd4, y = 100, tex 1+2*i / 2+2*i)
     for (int i = 0; i < 3; i++) {

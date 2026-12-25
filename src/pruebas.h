@@ -42,12 +42,20 @@ struct Pruebas {
     // CCRT_AUDIO=prefijo: la mezcla en prefijo.f32 y, en cada registro de CCRT_STATE_DUMP, la posición en
     // cuadros de audio en prefijo.t (comparar_sonido.py; con CCRT_PACE para que corra en tiempo real)
     FILE *audio_t;
+    // CCRT_ENTRADAS=archivo: teclado, mouse, dedos y mando simulados, una orden por línea (docs en
+    // tools/probar_opciones.py). Ningún dispositivo de verdad: los eventos entran por entrada_evento
+    FILE *entradas;
+    int espera;               // cuadros hasta la orden siguiente
+    int held;                 // botón izquierdo o dedo abajo
+    uint32_t mando;           // botones apretados del mando simulado (bits de pad_read_one)
 };
 
 void pruebas_init(Pruebas *p, Vm *vm);
 void pruebas_audio(Pruebas *p);
 // -a: decide el clic y la opción de este cuadro
 void pruebas_autoplay(Pruebas *p, App *a, Entrada *in);
+// CCRT_ENTRADAS: las órdenes de este cuadro, antes de entrada_leer
+void pruebas_entradas(Pruebas *p, App *a);
 // captura de una pantalla de sistema en el cuadro -S
 void pruebas_captura(Pruebas *p, int frame, const char *prefijo);
 // captura del juego: en el cuadro -S, o sin -S cada vez que se espera clic

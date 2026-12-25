@@ -29,6 +29,11 @@ int title_init(Title *t, int have_saves, int have_quick)
     return 0;
 }
 
+int title_quieto(const Title *t)
+{
+    return t->fade_in <= 0 && (t->state == ST_MAIN || t->state == ST_CONT || t->state == ST_EXTRA);
+}
+
 void title_back(Title *t)
 {
     // FUN_00412ca0 vuelve a ST_MAIN (0xb); FUN_00421760 / FUN_0041fac0 vuelven a ST_CONT (0x15)

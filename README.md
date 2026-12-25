@@ -69,12 +69,14 @@ With a gamepad: the original's buttons and combinations (RB = Ctrl).
 On a touch screen: a tap advances or chooses (on release), two fingers or Back open the system menu
 (which has AUTO, SKIP, the jumps, the backlog and saving), and swiping up opens the backlog.
 
-Added by ccrt: **F9** / **Shift+F9** change the scaling filter (see below).
+Added by ccrt: **F8** opens [ccrt's own options](docs/options.md#the-ccrt-options-page), also reachable from the OPTION
+screen, and **F9** / **Shift+F9** change the scaling filter (see below).
 
 ## Extras the original doesn't have
 
-They are stored separately in `~/.config/ccrt/ccrt.ini` (not in `savedata.bin`), so they don't affect
-saves.
+Most of them can be changed in the game: **F8**, or **ccrt options** at the bottom of the OPTION screen
+([docs/options.md](docs/options.md#the-ccrt-options-page)). They are stored separately in `~/.config/ccrt/ccrt.ini` (not
+in `savedata.bin`), so they don't affect saves.
 
 **Synced saves.** `partidas = /some/folder` in `ccrt.ini` moves the saves there (the current ones are
 copied the first time), so a tool like Syncthing can keep them in sync between devices. On Android, after
@@ -108,7 +110,7 @@ Any fragment-type mpv shader (`//!HOOK MAIN`, no `//!COMPUTE`) can be added by d
 with Yomitan and it connects on its own. In `ccrt.ini`:
 
 ```ini
-texthooker=6677     # port; 0 turns it off
+texthooker=6677     # port; 0 or -6677 turns it off
 portapapeles=1      # also copy each line to the clipboard
 ```
 
@@ -120,7 +122,7 @@ finds the line in its BACKLOG and keeps a screenshot of each of the last pages
 
 **Mods.** Loose files in `<game>/mods/<mod>/` (or `~/.local/share/ccrt/ccrt/mods/<mod>/`) replace the
 game's own without touching them: `bg/123.png`, `vo/11704.ogg`, `sn.bin`, `movie/ED.wmv`... Images as PNG,
-sound in any FFmpeg format. `CCRT_MODS_LOG=1` shows the number of each file in use. `tools/ccstory.py`
+sound in any FFmpeg format. Each one can be turned off in ccrt's options. `CCRT_MODS_LOG=1` shows the number of each file in use. `tools/ccstory.py`
 turns the whole script into scenes that read like a screenplay, and back: for translations, and for new pages, choices or
 scenes ([docs/script.md](docs/script.md)). `tools/ccscript.py` does the same with one line per engine instruction. Characters outside Shift-JIS are drawn with a font shipped in the mod. Mods work in
 the browser too. See [docs/mods.md](docs/mods.md) for examples and [docs/opcodes.md](docs/opcodes.md) for every

@@ -102,6 +102,9 @@ adb shell chmod -R a+rX $P               # the folders adb creates are unreadabl
 ```
 
 A tap advances or chooses, two fingers or Back open the system menu and swiping up opens the backlog.
+ccrt's own options (filter, text, mods...) are in the system menu → OPTION → **ccrt options**, with rows tall enough for
+a finger: see [options.md](options.md#the-ccrt-options-page). There is no row for the renderer: this build has no shader
+filters, so SDL chooses it.
 Android has no command line, so arguments go in `args.txt`, next to `juego/` (`files/args.txt`, or
 `ccrt/args.txt` with the shared folder):
 
@@ -120,11 +123,12 @@ make web                           # dist/web/: index.html, ccrt.js, ccrt.wasm (
 
 Serve `dist/web/` with any static server. The page asks for the game folder and reads it in pieces from
 disk while playing (`File.slice`; `plat_leer` waits with ASYNCIFY): nothing is copied or uploaded. Saves
-and `ccrt.ini` stay in IndexedDB. There's no WebSocket server: the current line is shown below the game, and
-**T** (or the History button) opens a panel with the last 300 lines; Yomitan reads both like a texthooker
-page. **F** (or the Fullscreen button) puts the game and that panel in fullscreen; there the buttons
-appear when the mouse reaches the top-right corner. The page handles F and T itself: browsers only allow
-fullscreen inside the key event, and SDL handles keys one frame later.
+and `ccrt.ini` stay in IndexedDB. There's no WebSocket server: the current line is shown below the game,
+and **T** (or the History button) opens a panel with the last 300 lines; Yomitan reads both like a
+texthooker page. The ccrt options page (F8) works here without the texthooker rows. **F** (or the
+Fullscreen button) puts the game and that panel in fullscreen; there the buttons appear when the mouse
+reaches the top-right corner. The page handles F and T itself: browsers only allow fullscreen inside the
+key event, and SDL handles keys one frame later.
 
 During movies the browser doesn't cap iterations at 60: each video frame is shown on the first display
 refresh it's due (capped at 60 on a 144 Hz screen, frames lasted 2 or 3 refreshes unevenly).

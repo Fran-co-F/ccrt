@@ -171,7 +171,7 @@ void juego_cuadro(App *a, Entrada *in)
             in->click = in->ui.rclick = in->ui.cancel = 0;
             in->key_a = in->key_z = in->qsave = in->qload = in->jump_req = 0;
             in->open_sl_mode = -1;
-            in->open_opt = in->open_help = in->open_bl = 0;
+            in->open_opt = in->open_help = in->open_bl = in->open_prop = 0;
         }
     } else if (a->skip_mode) {
         if (a->vm.wait == W_CHOICE) {
@@ -236,6 +236,9 @@ void juego_cuadro(App *a, Entrada *in)
         vm_rumble_stop(&a->vm);   // 0x430a30.c:914 (DAT_067cf428 = 0)
         in->ui.rclick = 0;
     }
+    if (in->open_prop && (a->tconf || a->jump_mode || a->chend_fade >= 0 || (a->vm.wait != W_CLICK && a->vm.wait != W_CHOICE)))
+        in->open_prop = 0;
+    if (in->open_prop) a->in_menu = 0;   // extra: la página de ccrt también desde el menú, como OPTION
     if (a->in_menu) {
         // 0x430a30.c:2378/2394 (0x435dbb/0x435e28): ítems 2 y 3 requieren (DAT_0681a6d0 & 0x40) == 0 y no estar en elección (3/0x28)
         int dis = ((a->vm.sysflags & 0x40) || a->vm.wait == W_CHOICE)
@@ -293,6 +296,7 @@ void juego_cuadro(App *a, Entrada *in)
     if (in->open_opt) {
         if (!option_open(&a->opt, 0)) { vm_rumble_stop(&a->vm); xf_grab(); a->in_opt = 1; a->skip_mode = a->auto_mode = 0; return; }
     }
+    if (in->open_prop && pantalla_propias(a)) { vm_rumble_stop(&a->vm); a->skip_mode = a->auto_mode = 0; return; }
     if (in->open_help) {
         if (!help_open(&a->help)) { vm_rumble_stop(&a->vm); xf_grab(); a->in_help = 1; a->skip_mode = a->auto_mode = 0; return; }
     }

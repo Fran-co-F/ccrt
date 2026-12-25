@@ -18,6 +18,7 @@
 #include "fx.h"
 #include "mods.h"
 #include "plat.h"
+#include "propias.h"
 #include "pruebas.h"
 #include "render.h"
 #include "save.h"
@@ -384,7 +385,7 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
     vm->sd = sd;
     vm->playtime = sd_rd32(sd + SD_PLAYTIME);
     option_apply(vm);
-    const char *env_open = getenv("CCRT_OPEN");   // pruebas sin ventana: splash / save / load / qload / option / help / backlog
+    const char *env_open = getenv("CCRT_OPEN");   // pruebas sin ventana: splash / save / load / qload / option / ccrt / help / backlog
     // Arranque normal (sin -s, -a, -L, -t ni CCRT_OPEN): logos de inicio (modo 0, FUN_00407260) -> título (modo 1)
     a->in_splash = (!scene_set && !p->autoplay && !p->qload_start && !force_title && !env_open && !continuar) ||
                    (env_open && !strcmp(env_open, "splash"));
@@ -403,6 +404,10 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
         vm->start_mode = start_mode;
         vm_start(vm, scene, entry);
     }
+    {   // el botón de ccrt en OPTION: en las pruebas no, para comparar con el original (CCRT_BOTON=1 lo pide)
+        const char *b = getenv("CCRT_BOTON"), *vd = SDL_GetCurrentVideoDriver();
+        option_boton_ccrt(b ? atoi(b) : !(vd && !strcmp(vd, "offscreen")) && !p->autoplay && p->max_frames <= 0);
+    }
     a->mx = a->my = -1;
     if (getenv("CCRT_MOUSE")) sscanf(getenv("CCRT_MOUSE"), "%f,%f", &a->mx, &a->my);   // pruebas sin ventana
     a->sysmenu = (SysMenu){0, -1, -1};
@@ -415,6 +420,7 @@ SDL_AppResult SDL_AppInit(void **estado, int argc, char **argv)
         else if (!strcmp(env_open, "load")) { saveload_open(&a->sl, SL_MODE_LOAD, 0); a->in_sl = 1; }
         else if (!strcmp(env_open, "qload")) { saveload_open(&a->sl, SL_MODE_QLOAD, 0); a->in_sl = 1; }
         else if (!strcmp(env_open, "option") && !option_open(&a->opt, 0)) a->in_opt = 1;
+        else if (!strcmp(env_open, "ccrt") && !propias_open(&a->prop)) a->in_prop = 1;
         else if (!strcmp(env_open, "help") && !help_open(&a->help)) a->in_help = 1;
         else if (!strcmp(env_open, "extrastory") && !extrastory_open(&a->es, ES_EXTRA_STORY, 0)) a->in_es = 1;
         else if (!strcmp(env_open, "diary") && !extrastory_open(&a->es, ES_DIARY, 0)) a->in_es = 1;
@@ -579,6 +585,7 @@ void SDL_AppQuit(void *estado, SDL_AppResult resultado)
     playlog_close(&a->pl);
     backlog_close(&a->bl);
     help_close(&a->help);
+    propias_close(&a->prop);
     splash_free(&a->splash);
     if (a->opt.sh.n) sheet_free(&a->opt.sh);
     if (a->title.sh.n) sheet_free(&a->title.sh);

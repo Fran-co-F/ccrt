@@ -1,9 +1,12 @@
 #include "pruebas.h"
 
 #include <stdlib.h>
+#include <string.h>
 
+#include "escala.h"
 #include "render.h"
 #include "snd.h"
+#include "texthooker.h"
 
 void pruebas_init(Pruebas *p, Vm *vm)
 {
@@ -33,6 +36,10 @@ void pruebas_init(Pruebas *p, Vm *vm)
         p->ruta_txt = fopen(n, "w");
         p->ctrl = 1;
     }
+    p->entradas = getenv("CCRT_ENTRADAS") ? fopen(getenv("CCRT_ENTRADAS"), "r") : NULL;
+    p->espera = 0;
+    p->held = 0;
+    p->mando = 0;
     p->nclog = 0;
     if (p->choice_log) {
         FILE *f = fopen(p->choice_log, "r");
@@ -133,6 +140,103 @@ void pruebas_ruta_registro(Pruebas *p, Vm *vm)
     vm_dump_sound(vm, st + VM_STATE_SIZE);
     fwrite(st, 1, sizeof st, p->ruta);
     fflush(p->ruta);
+}
+
+static void boton_raton(App *a, Uint32 tipo, SDL_MouseID which, int boton, float x, float y)
+{
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = tipo;
+    if (tipo == SDL_EVENT_MOUSE_MOTION) {
+        e.motion.windowID = SDL_GetWindowID(a->win);
+        e.motion.which = which;
+        e.motion.x = x;
+        e.motion.y = y;
+    } else {
+        e.button.windowID = SDL_GetWindowID(a->win);
+        e.button.which = which;
+        e.button.button = (Uint8)boton;
+        e.button.down = tipo == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.x = x;
+        e.button.y = y;
+    }
+    entrada_evento(&e);
+}
+
+// Como lo manda SDL: el dedo, y el primero además como mouse (SDL_TOUCH_MOUSEID)
+static void dedo(App *a, Uint32 tipo, int cual, float x, float y)
+{
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = tipo;
+    e.tfinger.windowID = SDL_GetWindowID(a->win);
+    e.tfinger.fingerID = (SDL_FingerID)cual;
+    e.tfinger.x = x / SW;
+    e.tfinger.y = y / SH;
+    entrada_evento(&e);
+    if (cual != 1) return;
+    Uint32 m = tipo == SDL_EVENT_FINGER_DOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN : tipo == SDL_EVENT_FINGER_UP ? SDL_EVENT_MOUSE_BUTTON_UP : SDL_EVENT_MOUSE_MOTION;
+    boton_raton(a, m, SDL_TOUCH_MOUSEID, SDL_BUTTON_LEFT, x, y);
+}
+
+void pruebas_entradas(Pruebas *p, App *a)
+{
+    char l[1200], arg[1100];
+    if (!p->entradas) return;
+    if (p->espera > 0) { p->espera--; return; }
+    while (fgets(l, sizeof l, p->entradas)) {
+        float x = 0, y = 0;
+        int n = 0;
+        l[strcspn(l, "\n")] = 0;
+        if (sscanf(l, "espera %d", &n) == 1) { p->espera = n - 1; return; }
+        else if (sscanf(l, "tecla %1099s", arg) == 1) {
+            SDL_Event e;
+            SDL_zero(e);
+            e.type = SDL_EVENT_KEY_DOWN;
+            char *t = strncmp(arg, "Shift+", 6) ? arg : arg + 6;
+            if (t != arg) e.key.mod = SDL_KMOD_LSHIFT;
+            for (char *c = t; *c; c++) if (*c == '_') *c = ' ';
+            e.key.key = SDL_GetKeyFromName(t);
+            e.key.down = true;
+            entrada_evento(&e);
+        } else if (sscanf(l, "mueve %f %f", &x, &y) == 2) boton_raton(a, SDL_EVENT_MOUSE_MOTION, 0, 0, x, y);
+        else if (sscanf(l, "aprieta %f %f", &x, &y) == 2) { boton_raton(a, SDL_EVENT_MOUSE_BUTTON_DOWN, 0, SDL_BUTTON_LEFT, x, y); p->held = 1; }
+        else if (sscanf(l, "suelta %f %f", &x, &y) == 2) { boton_raton(a, SDL_EVENT_MOUSE_BUTTON_UP, 0, SDL_BUTTON_LEFT, x, y); p->held = 0; }
+        else if (sscanf(l, "derecho %f %f", &x, &y) == 2) boton_raton(a, SDL_EVENT_MOUSE_BUTTON_DOWN, 0, SDL_BUTTON_RIGHT, x, y);
+        else if (sscanf(l, "rueda %d", &n) == 1) {
+            SDL_Event e;
+            SDL_zero(e);
+            e.type = SDL_EVENT_MOUSE_WHEEL;
+            e.wheel.y = (float)n;
+            entrada_evento(&e);
+        } else if (sscanf(l, "dedo %d %f %f", &n, &x, &y) == 3) { dedo(a, SDL_EVENT_FINGER_DOWN, n, x, y); if (n == 1) p->held = 1; }
+        else if (sscanf(l, "desliza %d %f %f", &n, &x, &y) == 3) dedo(a, SDL_EVENT_FINGER_MOTION, n, x, y);
+        else if (sscanf(l, "levanta %d %f %f", &n, &x, &y) == 3) { dedo(a, SDL_EVENT_FINGER_UP, n, x, y); if (n == 1) p->held = 0; }
+        else if (sscanf(l, "mando %x", (unsigned *)&n) == 1) p->mando = (uint32_t)n;
+        else if (sscanf(l, "estado %1099s", arg) == 1) {   // la partida: para ver que una pantalla no la toque
+            FILE *f = fopen(arg, "wb");
+            uint8_t st[VM_STATE_SIZE + VM_SOUND_SIZE];
+            vm_dump_state(&a->vm, st);
+            vm_dump_sound(&a->vm, st + VM_STATE_SIZE);
+            if (f) { fwrite(st, 1, sizeof st, f); fclose(f); }
+        } else if (sscanf(l, "imagen %1099s", arg) == 1) {   // el cuadro anterior, sin el filtro
+            SDL_Texture *t = SDL_GetRenderTarget(ren);
+            SDL_SetRenderTarget(ren, frame_tex);
+            SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
+            SDL_SetRenderTarget(ren, t);
+            if (sf) SDL_SaveBMP(sf, arg);
+            SDL_DestroySurface(sf);
+        } else if (sscanf(l, "pagina %1099s", arg) == 1) {   // qué pantallas hay y, si está, la página de ccrt
+            FILE *f = fopen(arg, "w");
+            if (!f) continue;
+            fprintf(f, "abierta %d\nopcion %d pestaña %d foco %d\ntitulo %d menu %d historial %d corre %d\n", a->in_prop, a->in_opt,
+                    a->opt.tab, a->opt.focus, a->in_title, a->in_menu, a->in_bl, a->running);
+            fprintf(f, "bgm %d voz %d\ntexthooker %d\nfiltro_en_uso %s\n", snd_bgm_current(), snd_voice_playing(),
+                    texthooker_puerto(), escala_nombre(escala_actual()));
+            if (a->in_prop) propias_volcar(&a->prop, &sys0, f);
+            fclose(f);
+        } else if (l[0] && l[0] != '#') fprintf(stderr, "CCRT_ENTRADAS: no entiendo «%s»\n", l);
+    }
 }
 
 static void guardar_captura(Pruebas *p, const char *prefijo, int verbose_vm, Vm *vm)

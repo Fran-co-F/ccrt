@@ -142,11 +142,13 @@ static SDL_Texture *hsl_variant(Sheet *s, int k, float hue, float sat, float lig
     return t;
 }
 
-void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb)
+// La textura de un id de sheet_quad, con su variante de color; NULL si no está
+static SDL_Texture *variante(Sheet *s, int id, int *cual)
 {
     int k = id >= 30000 ? id - 30000 : id >= 20000 ? id - 20000 : id >= 10000 ? id - 10000 : id;
-    if (k < 0 || k >= s->n || !s->tex[k]) return;
+    if (k < 0 || k >= s->n || !s->tex[k]) return NULL;
     SDL_Texture *t = s->tex[k];
+    *cual = k;
     if (id >= 30000) {
         if (!s->gray[k]) s->gray[k] = hsl_variant(s, k, 0, -1, -0.5f);
         t = s->gray[k];
@@ -157,6 +159,27 @@ void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, cons
         if (!s->dim[k]) s->dim[k] = hsl_variant(s, k, 0, 0, -0.2f);
         t = s->dim[k];
     }
+    return t;
+}
+
+void sheet_boton(Sheet *s, int id, const BotonCorte *c, float x, float y, float w, float h)
+{
+    int k;
+    SDL_Texture *t = variante(s, id, &k);
+    if (!t) return;
+    float punta = fminf(c->punta * h / c->alto, w / 2);
+    SDL_FRect o = {c->x1 - c->punta, c->y0, c->punta, c->alto}, liso = {c->liso, c->y0, 1, c->alto};
+    SDL_FRect izq = {x, y, punta, h}, medio = {x + punta, y, w - 2 * punta, h}, der = {x + w - punta, y, punta, h};
+    SDL_RenderTextureRotated(ren, t, &o, &izq, 0, NULL, SDL_FLIP_HORIZONTAL);
+    SDL_RenderTexture(ren, t, &liso, &medio);
+    SDL_RenderTexture(ren, t, &o, &der);
+}
+
+void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb)
+{
+    int k;
+    SDL_Texture *t = variante(s, id, &k);
+    if (!t) return;
     float w = s->w[k], h = s->h[k], cx = x + w / 2, cy = y + h / 2;
     float c = cosf(ang), sn = sinf(ang);
     SDL_FColor col = {1, 1, 1, 1};

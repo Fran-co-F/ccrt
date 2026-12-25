@@ -3,6 +3,7 @@
 // y la vibración de FUN_00413ed0 / 0x4144e3 (motores 0x67cf900 / 0x67cf901).
 #include "app.h"
 #include "escala.h"
+#include "pruebas.h"
 #include "render.h"
 #include "save.h"
 #include "snd.h"
@@ -174,6 +175,7 @@ static void pad_leer(App *a, Entrada *in, int in_game)
         if ((m & 0xf010u) != 0xf010u) pad_active = i;
         held &= m;
     }
+    if (a->pr->entradas) { any_pad = 1; held &= ~a->pr->mando; }   // CCRT_ENTRADAS: mando simulado
     if (!any_pad) {
         pad_prev = 0xffffffffu;
         return;
@@ -325,6 +327,7 @@ static int toque_evento(App *a, Entrada *in, UiInput *ui, SDL_Event *e, int in_g
         return 1;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (e->button.which != SDL_TOUCH_MOUSEID || e->button.button != SDL_BUTTON_LEFT) return 0;
+        if (a->in_prop && !toque.anulado) return 0;   // ahí todo cuenta al soltar: arrastrar mueve la lista enseguida
         if (!toque.anulado) {
             toque.pendiente = 1;
             toque.apretar = *e;
@@ -394,6 +397,7 @@ void entrada_leer(App *a, Entrada *in, int in_game)
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     pantalla_sync(a);
 #endif
+    pruebas_entradas(a->pr, a);
     Vm *vm = &a->vm;
     UiInput *ui = &in->ui;
     int close_req = 0, close_esc = 0;
@@ -437,12 +441,19 @@ void entrada_leer(App *a, Entrada *in, int in_game)
                 else if (vm->wait == W_CLICK && e.key.key == SDLK_R) in->jump_req = 2;
             }
             // F9 / Mayús+F9: filtro de escalado siguiente / anterior (opción de ccrt, no está en el original)
-            if (e.key.key == SDLK_F9) escala_ciclar((e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1);
+            if (e.key.key == SDLK_F9) {
+                int dir = (e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1;
+                if (a->in_prop) in->filtro_dir = dir;   // ahí es un renglón más: se guarda al aceptar
+                else escala_ciclar(dir);
+            }
+            // F8: página de opciones de ccrt (propias.c); en el juego, cuando también anda OPTION
+            if (e.key.key == SDLK_F8 && (!in_game || vm->wait == W_CLICK || vm->wait == W_CHOICE)) in->open_prop = 1;
             if (e.key.key == SDLK_F) {
                 bool fs = (SDL_GetWindowFlags(a->win) & SDL_WINDOW_FULLSCREEN) != 0;
                 SDL_SetWindowFullscreen(a->win, !fs);
             }
-            if (e.key.key == SDLK_ESCAPE) { close_req = 1; close_esc = 1; }   // 0x415810.c:56 (FUN_004157f0)
+            if (e.key.key == SDLK_ESCAPE && a->in_prop) ui->cancel = 1;
+            else if (e.key.key == SDLK_ESCAPE) { close_req = 1; close_esc = 1; }   // 0x415810.c:56 (FUN_004157f0)
             // Atrás de Android (no está en el original): como el clic derecho, que un teléfono no tiene
             else if (e.key.key == SDLK_AC_BACK) ui->rclick = 1;
             else if (e.key.key == SDLK_SPACE) {
@@ -479,7 +490,7 @@ void entrada_leer(App *a, Entrada *in, int in_game)
     if (toque.pendiente && SDL_GetTicks() - toque.t0 > 250) toque_entregar(a, in, ui, in_game);   // mantener
     ui->mx = a->mx;
     ui->my = a->my;
-    ui->held = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0;
+    ui->held = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0 || a->pr->held;
     if (close_req) {
         app_request_exit(a, close_esc);
         if (!a->running) return;

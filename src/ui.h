@@ -24,6 +24,11 @@ void sheet_free(Sheet *s);
 // FUN_0043d7b0/FUN_0043e190: quad con escala y giro alrededor del centro; argb con 255 = 1 (NULL = blanco).
 // id como en cc.exe: k, 20000+k (resaltado con otro tono) o 30000+k (apagado).
 void sheet_quad(Sheet *s, int id, float x, float y, float scale, float ang, const uint8_t *argb);
+// Extra de ccrt: un botón de otro tamaño hecho con uno del juego, para escribirle encima. Del original se usan
+// la punta derecha (la izquierda, que tiene un dibujo, es la misma en espejo) y una columna sin letras, `liso`,
+// que se estira en el medio.
+typedef struct { float x1, y0, alto, punta, liso; } BotonCorte;
+void sheet_boton(Sheet *s, int id, const BotonCorte *c, float x, float y, float w, float h);
 // Rectángulo de pantalla completa (FUN_0043c500) con color y alfa 0..255
 void ui_fade_rgb(uint8_t r, uint8_t g, uint8_t b, int alpha);
 void ui_fade(int alpha);

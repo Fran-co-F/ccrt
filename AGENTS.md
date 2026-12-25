@@ -56,7 +56,10 @@ CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/something SDL_VIDEODRIVER=offscreen SDL_AUDI
 - Extras: `CCRT_CONF` (another `ccrt.ini`), `CCRT_FILTRO`, `CCRT_RENDERER`, `CCRT_SHADERS`,
   `CCRT_TEXTHOOKER=port`, `CCRT_MODS=folder` (only those mods; in tests, an empty folder or the test
   one), `CCRT_MODS_LOG=1`, `CCRT_SEMILLA=n` (random seed) and `CCRT_MANDO=1` (test runs with `-a`/`-f` don't
-  open gamepads: the user's would inject input), `CCRT_FPS=1` (iterations per second and state); to see the filter's output, `CCRT_VENTANA=2560x1440` with
+  open gamepads: the user's would inject input), `CCRT_FPS=1` (iterations per second and state), `CCRT_ENTRADAS=file`
+  (simulated keyboard, mouse, touch and gamepad; the orders are in `tools/probar_opciones.py`), `CCRT_BOTON=1` (show the
+  ccrt button in OPTION, hidden in tests so the screen stays the original's), `CCRT_FONDO_LISO=rrggbb` (plain color behind the
+  ccrt page, to look at it without opening the game's art); to see the filter's output, `CCRT_VENTANA=2560x1440` with
   `CCRT_VENTANA_SHOT=file.bmp CCRT_VENTANA_CUADRO=n` inside `gamescope --backend headless` (with
   `SDL_VIDEODRIVER=x11` and no `WAYLAND_DISPLAY`, so it doesn't open on the desktop).
 - Heavy runs one at a time.
@@ -69,6 +72,7 @@ CCRT_NO_IMPORT=1 CCRT_SAVE_DIR=/tmp/something SDL_VIDEODRIVER=offscreen SDL_AUDI
 | `tools/revisar_opcodes.py [sn.bin]` | that `docs/opcodes.md`, `tools/ccscript.py` and `src/vm.c` agree on every opcode, and that no link in the documentation is broken. Run it after touching any of them |
 | `tools/probar_ccscript.py` | the script assembler, without the game: round trip of every opcode and its errors. With the game, `tools/ccscript.py probar sn.bin` |
 | `tools/probar_ccstory.py` | the scene language of `docs/script.md`, without the game: round trip of every command, errors, damaged input and the examples of the documentation. With the game, `tools/ccstory.py probar GAME` |
+| `tools/probar_opciones.py BINARY GAME` | the ccrt options page (`src/propias.c`): every control with mouse, keyboard, touch and gamepad, `ccrt.ini`, cancelling, the game's state before and after, and that no text leaves its box. Also with an ASan build |
 | `tools/cobertura.sh OUTPUT [N]` | N chained playthroughs; which script instructions were executed (needs `CC_TOOLS`) |
 | `tools/comparar/comparar.sh OUTPUT [pages]` | the original's state against ccrt, page by page, from a new game |
 | `tools/comparar/og_ruta.py` | a full playthrough in the original following the choices of a ccrt run (`CCRT_RUTA`) |
@@ -98,6 +102,7 @@ the original) and a sound effect fade that is off by 1 for the same reason.
 | `src/escala.c`, `shaders/` | extra: final scaling filter (linear, nearest, bicubic, mpv shaders such as Anime4K) with SDL's `gpu` renderer |
 | `src/texthooker.c` | extra: each line to a local WebSocket (plain text for Yomitan / texthooker-ui; JSON with voice and screenshot for yomiocr, see `docs/protocol.md`) and to the clipboard |
 | `src/conf.c` | extra: `ccrt.ini` with the options the original doesn't have |
+| `src/propias.c` | extra: the page that changes them in the game (F8, or the button in OPTION), see `docs/options.md`. `src/texto_opc.c` is where it hands over sharp text and text size |
 | `src/plat.c`, `src/red.c`, `src/cp932.c` | the only system-dependent code: folders and time, sockets (POSIX/Winsock/browser), Shift-JIS without iconv. See `docs/platforms.md` |
 | `src/azar.c` | the MSVC CRT `rand()` (0x4899c5) for everything random; never libc `rand()`. Fixed seed with `-a`/`-f` or `CCRT_SEMILLA` |
 | `src/mods.c` | extra: loose files that replace the game's own (`cpk_read`, `sn.bin`, font, videos; PNG in `img.c`, any audio in `snd.c`), see `docs/mods.md` |
